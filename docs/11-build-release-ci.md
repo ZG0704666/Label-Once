@@ -24,37 +24,32 @@
 ./desktop/scripts/build.ps1
 ```
 
-流程：
+默认流程构建轻量离线标注版：
 
-1. 用 `Backend.spec` 打包 Python 后端到 `dist/backend`；
-2. `dotnet publish desktop/LabelOnce.Desktop/LabelOnce.Desktop.csproj -c Release -r win-x64 --self-contained true -p:RestoreLockedMode=true -p:PublishSingleFile=false -o Release/TrainStudio-WPF`；
-3. 把 `dist/backend/*` 复制到 `Release/TrainStudio-WPF/backend/`；
-4. 复制 `models/*.pt`、`sam/*.pt`；
-5. 复制 `desktop/README.md`、`requirements.lock.txt` 以及 `docs/` 下的验收/流程文档。
+1. 用 Backend.spec 以 lightweight 配置构建 Python 后端，排除 Torch、Ultralytics、TensorRT、OpenVINO、ONNX Runtime 和 CUDA；
+2. self-contained 发布 WPF 到隔离暂存目录；
+3. 把 dist/backend/* 复制到成品 backend/，不复制本机权重；
+4. 生成文件清单并统计最终目录字节数，默认不得超过十进制 5,000,000,000 字节；
+5. 全部成功后才切换成品目录，构建日志保存在 logs/build/。
 
+如通过双击启动构建，请使用 desktop/scripts/build.cmd；失败时窗口会停留并提示查看 logs/build/。PowerShell 自动化继续直接调用 build.ps1。
 产物入口：`Release/TrainStudio-WPF/LabelOnce.exe`。
 
-可用 `-SkipBackend` 跳过后端打包（要求 `backend/backend.exe` 已存在）。
+可用 -SkipBackend 跳过后端打包（要求已有后端的 profile 与当前配置一致）。-IncludeAiRuntime -Version vX.Y.Z 构建独立 AI 后端到 dist/backend-ai，并在 dist/ai-components 生成可选 Release 资产，不进入轻量主包。资产包括运行时分片 ZIP、可选权重 ZIP、SHA-256 清单与 ai-runtime-manifest.json；上传到同标签 GitHub Release 后供桌面端下载。
 
-> 分发时复制整个 `Release/TrainStudio-WPF/`，保留 `backend/`、`models/`、`sam/` 与运行库；不要只复制 EXE。
+> 分发时复制整个 Release/TrainStudio-WPF/，保留 backend/ 与运行库；不要只复制 EXE。轻量主包支持离线手工标注；SAM、训练与评测可在设置页按需安装 AI 运行时与权重。
 
 ---
 
 ## 3. PyInstaller 配置
 
-### 3.1 `Backend.spec`（生产后端）
+### 3.1 Backend.spec（轻量与完整 AI 两种配置）
 
-关键点：
+Both profiles share the same headless entry point. The default lightweight profile packages the JSONL bridge, image/video utilities and offline annotation dependencies. It excludes Torch, Ultralytics, TensorRT, OpenVINO, ONNX Runtime and CUDA, and writes build-profile.txt as lightweight.
 
-- 入口：`backend_launch.py`；
-- 隐藏导入：`ultralytics`、`openvino` 子模块，`tensorrt`、`onnxruntime`、`onnxslim`、`torchvision`、`torch.distributed.run`、`studio.bridge`、`studio.worker`；
-- 数据/二进制：`collect_data_files('ultralytics')`、`collect_dynamic_libs('tensorrt_libs')`；
-- 运行时钩子：`scripts/rth_torch.py`；
-- 排除：pytest、notebook、IPython、PySide6、PyQt6、PyQt5、tkinter、tensorflow、jax；
-- **强制使用 System32 的 VS2022 CRT**：从 `a.binaries` 移除 `msvcp140.dll`、`msvcp140_1.dll`、`vcruntime140.dll`、`vcruntime140_1.dll`，再显式加入 `C:\Windows\System32` 版本；
-- `console=True`，因为 WPF 需要通过 stdin/stdout 管道通信（窗口由 `CREATE_NO_WINDOW` 隐藏）。
+The full core profile collects Ultralytics submodules, Torch and scripts/rth_torch.py for SAM2, YOLO inference/training/evaluation and TorchScript export. TensorRT, OpenVINO and ONNX exporters are excluded from the first-run runtime to keep the optional CUDA download under 5 GB. The profile writes build-profile.txt as full. The build script sends it to dist/backend-ai; scripts/package_ai_components.py creates the core runtime and optional model-weight archives, SHA-256 manifest and release parts. Runtime archives are split into assets below 1.9 GB for GitHub Release upload.
 
-CRT 处理的原因：PyInstaller 可能优先收集 conda 环境根目录的旧 CRT（msvcp140 14.16 / vcruntime140_1 14.27），加载 torch 的 `c10.dll` 时会触发 `WinError 1114`（DLL 初始化例程失败）。这与 CI 中 Python 测试失败是同一类根因。
+Both profiles force the modern System32 VS2022 CRT into the bundle. This prevents the stale Conda CRT copies from causing torch c10.dll initialization failures. console=True preserves stdin/stdout protocol pipes while the WPF process starts the backend hidden.
 
 ### 3.2 `scripts/rth_torch.py`
 

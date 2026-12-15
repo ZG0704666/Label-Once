@@ -4,7 +4,7 @@ Windows x64 本地标注、训练与模型工作台。新界面使用 .NET 10 WP
 
 ## 运行成品
 
-双击本目录的 `LabelOnce.exe`（源码交付中的位置为 `Release/TrainStudio-WPF/LabelOnce.exe`）。无需安装 Python、Conda 或 .NET。分发时复制整个文件夹，保留 `backend`、`models`、`sam` 和所有运行库。可以把项目目录作为命令行第一个参数。
+双击本目录的 LabelOnce.exe（源码交付位置为 Release/TrainStudio-WPF/）。无需安装 Python、Conda 或 .NET。默认轻量主包支持离线手工标注；首次使用 SAM、训练或评测时，可在设置的 AI 组件区域选择下载运行时与权重，或导入离线组件清单。安装前会校验 SHA-256 并启动自检。分发时复制整个文件夹及其运行库。可以把项目目录作为命令行第一个参数。
 
 打开旧项目即可使用；首次保存时增加带版本的 `.annotation.json` 原图像素标注文档，继续生成兼容检测 TXT、`.mark`、`.segments.json`。请连同图片和全部 sidecar 一起备份。应用设置继续位于 `%APPDATA%/YoloTrainStudio`，WPF 材质偏好单独存于 `wpf.json`。
 
@@ -35,7 +35,7 @@ Windows x64 本地标注、训练与模型工作台。新界面使用 .NET 10 WP
 
 开发环境名 `labelonce`，Python 3.10 x64，Torch 2.11.0+cu128 / torchvision 0.26.0。项目专用 SDK 在根目录 `.tools/dotnet`，`global.json` 锁定 10.0.403，NuGet 使用 `packages.lock.json`。脚本不修改系统 PATH。
 
-输出 `Release/TrainStudio-WPF`。Python 后端用 PyInstaller 打包，WPF self-contained win-x64；WPF 用隐藏进程和重定向管道启动后端。
+输出 Release/TrainStudio-WPF，默认不超过十进制 5 GB。双击 desktop/scripts/build.cmd 可构建并在窗口中查看结果，按任意键关闭；PowerShell 调用 build.ps1 时结束前会等待 Enter，自动化可传 -NoPause。轻量 Python 后端用 PyInstaller 打包，WPF self-contained win-x64；构建日志保存在 logs/build/。完整 AI 后端资产单独以 -IncludeAiRuntime -Version vX.Y.Z 构建。
 
 ## 验证与限制
 

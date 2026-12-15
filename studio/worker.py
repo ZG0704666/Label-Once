@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import contextlib
-import csv
 import json
 import os
 import sys
@@ -61,28 +60,6 @@ class Worker:
         if kind == 'export' and self.task['format'] == 'onnx':
             os.environ['CUDA_VISIBLE_DEVICES'] = '-1'
         return getattr(self, kind)()
-
-    def prelabel(self):
-        from ultralytics import YOLO
-        model = YOLO(self.task['model'])
-        labels = Labels(self.task['labels'])
-        mapping = {int(k): int(v) for k, v in self.task['mapping'].items() if int(v) >= 0}
-        paths = self.task['images']
-        for i, p in enumerate(paths):
-            self.check()
-            result = model.predict(p, conf=self.task.get('conf', .5), iou=self.task.get('iou', .45),
-                                   device=self.task.get('device', 'cpu'), verbose=False)[0]
-            boxes = [] if self.task.get('replace') else labels.load(Path(p).stem)
-            for coords, cls, conf in zip(result.boxes.xyxyn.cpu().tolist(), result.boxes.cls.cpu().tolist(), result.boxes.conf.cpu().tolist()):
-                if int(cls) in mapping:
-                    boxes.append(Box(mapping[int(cls)], *coords, 'AI', float(conf)))
-            labels.save(Path(p).stem, boxes)
-            self.progress((i+1)/len(paths), Path(p).name)
-        return {'count': len(paths)}
-
-    def model_info(self):
-        from ultralytics import YOLO
-        return {'names': YOLO(self.task['model']).names}
 
     def sam(self):
         from ultralytics import SAM
@@ -164,72 +141,66 @@ class Worker:
         mode = self.task['mode']
         kwargs = dict(conf=self.task.get('conf', .25), iou=self.task.get('iou', .45),
                       device=self.task.get('device', 'cpu'), verbose=False)
-        rows, errors = [], []
+        from .prediction_output import PredictionReport
         labels = Labels(self.run/'labels')
         labels.set_classes([model.names[i] for i in range(len(model.names))])
-        def process(image, name):
-            self.check()
-            result = model.predict(image, **kwargs)[0]
-            boxes = []
-            for coords, cls, score in zip(result.boxes.xyxyn.cpu().tolist(), result.boxes.cls.cpu().tolist(), result.boxes.conf.cpu().tolist()):
-                box = Box(int(cls), *coords, 'AI', float(score))
-                boxes.append(box)
-                rows.append(dict(image=name, name=model.names[int(cls)], **asdict(box), latency_ms=sum(result.speed.values())))
-            labels.save(Path(name).stem, boxes)
-            return result.plot()
-        if mode == 'video':
-            cap = cv2.VideoCapture(str(source))
-            if not cap.isOpened():
-                raise ValueError('无法打开视频')
-            fps = cap.get(cv2.CAP_PROP_FPS) or 25
-            w, h = int(cap.get(3)), int(cap.get(4))
-            total = max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)))
-            output = self.run/(source.stem+'_result.mp4')
-            writer = cv2.VideoWriter(str(output), cv2.VideoWriter_fourcc(*'mp4v'), fps, (w, h))
-            if not writer.isOpened():
-                cap.release()
-                raise RuntimeError('无法创建 MP4 编码器')
-            i = 0
-            try:
-                while True:
-                    ok, frame = cap.read()
-                    if not ok:
-                        break
-                    writer.write(process(frame, f'frame_{i:08d}.jpg'))
-                    i += 1
-                    self.progress(i/total, f'帧 {i}', frame=i, total=total)
-            finally:
-                cap.release()
-                writer.release()
-            outputs = [str(output)]
-        else:
-            paths = [source] if mode == 'image' else sorted(p for p in source.rglob('*') if p.suffix.lower() in IMAGE_EXTENSIONS)
-            outputs = []
-            for i, p in enumerate(paths):
+        with PredictionReport(self.run) as report:
+            def process(image, name):
                 self.check()
+                result = model.predict(image, **kwargs)[0]
+                boxes = []
+                for coords, cls, score in zip(result.boxes.xyxyn.cpu().tolist(), result.boxes.cls.cpu().tolist(), result.boxes.conf.cpu().tolist()):
+                    box = Box(int(cls), *coords, 'AI', float(score))
+                    boxes.append(box)
+                    report.add(dict(image=name, name=model.names[int(cls)], **asdict(box), latency_ms=sum(result.speed.values())))
+                labels.save(Path(name).stem, boxes)
+                return result.plot()
+            if mode == 'video':
+                cap = cv2.VideoCapture(str(source))
+                if not cap.isOpened():
+                    raise ValueError('无法打开视频')
+                fps = cap.get(cv2.CAP_PROP_FPS) or 25
+                w, h = int(cap.get(3)), int(cap.get(4))
+                total = max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)))
+                output = self.run/(source.stem+'_result.mp4')
+                writer = cv2.VideoWriter(str(output), cv2.VideoWriter_fourcc(*'mp4v'), fps, (w, h))
+                if not writer.isOpened():
+                    cap.release()
+                    raise RuntimeError('无法创建 MP4 编码器')
+                i = 0
                 try:
-                    image = cv2.imdecode(np.fromfile(p, dtype=np.uint8), cv2.IMREAD_COLOR)
-                    if image is None:
-                        raise ValueError('图片损坏')
-                    name = f'{i:06d}_{p.stem}.jpg'
-                    plotted = process(image, name)
-                    out = self.run/name
-                    cv2.imencode('.jpg', plotted)[1].tofile(out)
-                    outputs.append(str(out))
-                except InterruptedError:
-                    raise
-                except Exception as exc:
-                    errors.append({'image': str(p), 'error': str(exc)})
-                self.progress((i+1)/max(1, len(paths)), p.name)
-        save_json(self.run/'detections.json', rows)
-        if rows:
-            with (self.run/'detections.csv').open('w', encoding='utf-8-sig', newline='') as f:
-                writer = csv.DictWriter(f, fieldnames=rows[0].keys())
-                writer.writeheader()
-                writer.writerows(rows)
-        if not outputs:
-            raise ValueError(f'无有效输入：{errors}')
-        return {'outputs': outputs, 'detections': rows, 'errors': errors}
+                    while True:
+                        ok, frame = cap.read()
+                        if not ok:
+                            break
+                        writer.write(process(frame, f'frame_{i:08d}.jpg'))
+                        i += 1
+                        self.progress(i/total, f'帧 {i}', frame=i, total=total)
+                finally:
+                    cap.release()
+                    writer.release()
+                report.output(str(output))
+            else:
+                paths = [source] if mode == 'image' else sorted(p for p in source.rglob('*') if p.suffix.lower() in IMAGE_EXTENSIONS)
+                for i, p in enumerate(paths):
+                    self.check()
+                    try:
+                        image = cv2.imdecode(np.fromfile(p, dtype=np.uint8), cv2.IMREAD_COLOR)
+                        if image is None:
+                            raise ValueError('图片损坏')
+                        name = f'{i:06d}_{p.stem}.jpg'
+                        plotted = process(image, name)
+                        out = self.run/name
+                        cv2.imencode('.jpg', plotted)[1].tofile(out)
+                        report.output(str(out))
+                    except InterruptedError:
+                        raise
+                    except Exception as exc:
+                        report.error(p, exc)
+                    self.progress((i+1)/max(1, len(paths)), p.name)
+            if not report.output_count:
+                raise ValueError(f'无有效输入：{report.errors}')
+            return report.result()
 
     def evaluate(self):
         from ultralytics import YOLO

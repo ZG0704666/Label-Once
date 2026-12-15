@@ -52,10 +52,10 @@ Required order when changing dependencies: edit `requirements.txt` -> regenerate
 
 ## Release / packaging
 
-- Shippable release = `Release/TrainStudio-WPF/` containing `LabelOnce.exe` + `backend/backend.exe` + `models/` + `sam/` weights. Copy the **whole folder**; never ship the EXE alone.
-- CI (`package-windows` job) only publishes a **WPF-only smoke artifact**. The full release (backend.exe + weights) requires a local `desktop/scripts/build.ps1` run on a machine with the full conda env — CI installs no ML runtime.
-- `Backend.spec` force-collects the System32 VS2022 CRT (msvcp140/vcruntime140) to avoid the torch `c10.dll` `WinError 1114` in the frozen backend. `scripts/rth_torch.py` fixes torch DLL search paths. Don't remove these.
-- GitHub Releases trigger on `v*.*.*` tags only, gated on all test/lint jobs.
+- Shippable main release = `Release/TrainStudio-WPF/` containing `LabelOnce.exe` + the lightweight `backend/backend.exe`; the default build enforces a 5,000,000,000-byte limit and omits AI runtime and model weights. Copy the **whole folder**; never ship the EXE alone.
+- AI runtime and model weights are optional GitHub Release assets. Build them with `desktop/scripts/build.ps1 -IncludeAiRuntime -Version vX.Y.Z`; `scripts/package_ai_components.py` creates bounded-size release parts and a SHA-256 manifest.
+- CI (`package-windows` job) publishes a WPF-only smoke artifact. Local full runtime builds require the complete Conda environment; CI installs no ML runtime.
+- `Backend.spec` force-collects the System32 VS2022 CRT (msvcp140/vcruntime140) to avoid the torch `c10.dll` `WinError 1114` in the frozen full backend. `scripts/rth_torch.py` fixes torch DLL search paths for that profile. Don't remove these.
 
 ## Repo hygiene
 

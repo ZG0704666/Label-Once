@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import asdict
 import json
 import math
+import sys
 from pathlib import Path
 import tempfile
 import uuid
@@ -29,6 +30,14 @@ class StudioService:
         if idle and self.tasks.busy:
             raise RuntimeError('请先等待当前任务完成或停止')
         return self.project
+
+    @staticmethod
+    def _require_ai_runtime():
+        from .config import APP_ROOT
+        if getattr(sys, 'frozen', False):
+            profile = APP_ROOT/'build-profile.txt'
+            if profile.is_file() and profile.read_text(encoding='ascii').strip() == 'lightweight':
+                raise RuntimeError('当前为轻量标注运行时；请先在设置中安装 AI 组件，再使用 SAM、训练或评测')
 
     def paused_session(self, params):
         task=self.tasks.task or {}
@@ -111,6 +120,7 @@ class StudioService:
     _PROJECT_METHODS = (
         'project.snapshot', 'workspace.save', 'images.import', 'images.transfer', 'images.rename', 'images.trash',
         'sam.segment', 'sam.release', 'annotation.simplify', 'annotation.load', 'annotation.save',
+        'annotation.draft.save', 'review.sweep',
         'review.pending', 'review.reject', 'review.confirm', 'classes.ensure', 'classes.save',
         'dataset.activate', 'dataset.merge.preview', 'dataset.sources', 'dataset.merge.external_versions',
         'preset.get', 'preset.save', 'video.draft.save', 'video.draft.load', 'video.open', 'video.frame',
@@ -205,6 +215,7 @@ class StudioService:
         return {'folders': [str(p.trash_image(self.image(n))) for n in params['names']]}
 
     def _rpc_sam_segment(self, params, p):
+        self._require_ai_runtime()
         if self.tasks.busy:
             path = self.paused_source(params)
         elif params.get('video_session'):
@@ -243,6 +254,7 @@ class StudioService:
 
     def _rpc_annotation_load(self, params, p):
         from PIL import Image
+        from .review import ReviewStore
         path = self.image(params['name'])
         with Image.open(path) as im:
             width, height = im.size
@@ -255,15 +267,17 @@ class StudioService:
                 try:self._raster.unlink()
                 except OSError:pass
             self._raster = raster
+        review = ReviewStore(p)
+        annotation_doc = p.labels.folder/(path.stem+'.annotation.json')
+        # 已持久化、未确认的标注为“有草稿”（B：自动保存草稿 + 崩溃恢复），UI 应展示待标注状态
+        has_draft = annotation_doc.exists() and review.status(path.name, review.records()) != 'confirmed'
         return dict(name=path.name, path=str(raster), source=str(path), width=width, height=height,
                     orientation=orientation, boxes=[asdict(b) for b in p.labels.load(path.stem)],
-                    revision=read_json(p.labels.folder/(path.stem+'.annotation.json'), {}).get('revision', 0),
-                    metadata=__import__('studio.review', fromlist=['ReviewStore']).ReviewStore(p).records().get(path.name, {}))
+                    revision=read_json(annotation_doc, {}).get('revision', 0),
+                    has_draft=has_draft,
+                    metadata=review.records().get(path.name, {}))
 
-    def _rpc_annotation_save(self, params, p):
-        self.require(params, True)
-        path = self.image(params['name'])
-        boxes = [Box(**b) for b in params['boxes']]
+    def _validate_boxes(self, p, boxes):
         for b in boxes:
             if not isinstance(b.cls, int) or b.cls < 0 or b.cls >= len(p.labels.classes):
                 raise ValueError('标注类别无效')
@@ -271,11 +285,42 @@ class StudioService:
                 raise ValueError('标注坐标无效')
             if b.polygons and any(not all(math.isfinite(v) and 0 <= v <= 1 for v in xy) or len(xy) != 2 for poly in b.polygons for xy in poly):
                 raise ValueError('轮廓坐标无效')
+
+    def _rpc_annotation_save(self, params, p):
+        self.require(params, True)
+        path = self.image(params['name'])
+        boxes = [Box(**b) for b in params['boxes']]
+        self._validate_boxes(p, boxes)
         doc = p.labels.save(path.stem, boxes, params.get('expected_revision'))
         if params.get('confirm'):
             from .review import ReviewStore
             ReviewStore(p).confirm([path.name])
         return dict(saved=True, name=path.name, revision=doc['revision'])
+
+    def _rpc_annotation_draft_save(self, params, p):
+        """保存标注草稿（B）：持久化几何，但不触碰复核状态，允许随时崩溃恢复。"""
+        self.require(params, True)
+        from .review import ReviewStore
+        path = self.image(params['name'])
+        boxes = [Box(**b) for b in params['boxes']]
+        self._validate_boxes(p, boxes)
+        review = ReviewStore(p)
+        if review.status(path.name) == 'confirmed':
+            return dict(saved=False, name=path.name, status='confirmed', reason='already_confirmed')
+        doc = p.labels.save(path.stem, boxes, params.get('expected_revision'))
+        return dict(saved=True, name=path.name, revision=doc['revision'])
+
+    def _rpc_review_sweep(self, params, p):
+        """批量审队列（A）：自动确认安全样本并返回仍需人工确认的列表。"""
+        self.require(params, True)
+        from .review import ReviewStore
+        names = params.get('names')
+        if not isinstance(names, list) or any(not isinstance(name, str) for name in names):
+            raise ValueError('names 必须是图片名称列表')
+        for name in names:
+            self.image(name)
+        result = ReviewStore(p).sweep(names)
+        return dict(confirmed=result['confirmed'], reviewing=result['reviewing'])
 
     def _rpc_review_pending(self, params, p):
         self.require(params, True)
@@ -449,10 +494,12 @@ class StudioService:
 
     def _rpc_task_start(self, params, p):
         self.require(params, True)
+        if params.get('kind') in {'sam', 'tracking', 'train', 'predict', 'evaluate', 'export', 'gate'}:
+            self._require_ai_runtime()
         from .dataset import DatasetStore
         self.sam.close()
         kind = params['kind']
-        if kind not in {'prelabel', 'model_info', 'sam', 'train', 'predict', 'evaluate', 'export', 'extract', 'import_video', 'inspect_images', 'dataset', 'tracking', 'segment_dataset', 'dataset_merge', 'gate'}:
+        if kind not in {'sam', 'train', 'predict', 'evaluate', 'export', 'extract', 'import_video', 'inspect_images', 'dataset', 'tracking', 'segment_dataset', 'dataset_merge', 'gate'}:
             raise ValueError('未知任务类型')
         task = dict(params.get('options', {}), kind=kind, project=str(p.root))
         if kind == 'train' and task.get('resume'):
@@ -463,11 +510,12 @@ class StudioService:
             store = DatasetStore(p)
             task['dataset'] = str(store.yaml_path(task.get('dataset_version')))
             task['dataset_version'] = task.get('dataset_version') or store.active()
-        if kind == 'prelabel':
-            if any(int(v) < -1 or int(v) >= len(p.labels.classes) for v in task.get('mapping', {}).values()):
-                raise ValueError('AI 类别映射超出范围')
-            task['labels'] = str(p.labels.folder)
-            task['images'] = [str(self.image(n)) for n in task.pop('names')]
+        if kind == 'train' and task.get('dataset_version') and task['dataset_version'] != store.active():
+            # 训练前自动激活所选数据集版本（门禁自动化）；不存在的版本直接报错，避免静默训练错数据
+            if task['dataset_version'] not in store.list_versions():
+                raise ValueError(f'数据集版本不存在：{task["dataset_version"]}')
+            store.activate(task['dataset_version'])
+            p.log(f'训练自动激活数据集版本：{task["dataset_version"]}')
         if kind == 'sam':
             task['image'] = str(self.image(task.pop('name')))
         if kind == 'tracking':

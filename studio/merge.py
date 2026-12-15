@@ -534,12 +534,11 @@ def merge(store, spec, progress=None, check=None):
     spec, records = plan['spec'], plan['records']
     names, new_names = plan['names'], plan['new_names']
     progress(0.40, f'样本 {len(records)}，类别 {len(names)}（新增 {len(new_names)} 个）')
-    # 新类必须先落进项目类别表（只追加），这样预览里确认的表就是实际训练的表。
-    if new_names:
-        classes = list(store.project.labels.classes)
-        classes.extend(n for n in new_names if n not in classes)
-        store.project.labels.set_classes(classes)
-        store.project.log(f'整合新增类别 {len(new_names)} 个（追加在末尾）：{"、".join(new_names)}')
+    # Construct the complete version before committing project-wide metadata.
+    # A failed/cancelled copy must not leave appended classes in the project.
+    metadata_paths = [store.project.labels.folder/'classes.txt', store.root/'dataset.yaml',
+                      store.root/'active.json', store.root/'classes_alias.json']
+    previous = {path: path.read_text(encoding='utf-8') if path.exists() else None for path in metadata_paths}
     version = unique_id()
     folder = store.versions / version
     staging = store.versions / ('.' + version)
@@ -575,12 +574,26 @@ def merge(store, spec, progress=None, check=None):
         config = dict(path=str(folder), train='images/train', val='images/val', test='images/test',
                       names=dict(enumerate(names)))
         atomic_write(staging/'dataset.yaml', yaml.safe_dump(config, allow_unicode=True, sort_keys=False))
+        check()
         staging.rename(folder)
+        try:
+            if new_names:
+                classes = list(store.project.labels.classes)
+                classes.extend(n for n in new_names if n not in classes)
+                store.project.labels.set_classes(classes)
+            store.activate(version)
+            _save_alias(store, plan)
+        except Exception:
+            for path, text in previous.items():
+                if text is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    atomic_write(path, text)
+            shutil.rmtree(folder)
+            raise
     except Exception:
         shutil.rmtree(staging, ignore_errors=True)
         raise
-    store.activate(version)
-    _save_alias(store, plan)
     counts = {s: sum(1 for r in records if r['split'] == s) for s in plan['splits']}
     note = f'，共 {len(records)} 张，类别 {len(names)}（新增 {len(new_names)}）' if new_names \
         else f'，共 {len(records)} 张，类别 {len(names)}'

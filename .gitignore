@@ -15,6 +15,7 @@ env/
 
 # Python / .NET build output
 build/
+/.build/
 dist/
 *.egg-info/
 **/bin/
@@ -80,3 +81,4 @@ Desktop.ini
 credentials.json
 secrets.json
 /acceptance
+.tools

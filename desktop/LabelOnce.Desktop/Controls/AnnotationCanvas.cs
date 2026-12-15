@@ -89,10 +89,19 @@ public sealed class AnnotationCanvas : FrameworkElement
     public void StopNavigation() { navigation.Stop();navStep=0;space=false; }
     public void Load(string path,string source,int width,int height,int orientation,IEnumerable<Annotation> boxes,bool video)
     {
-        using(var stream=System.IO.File.OpenRead(path))
+        // E：后台解码，避免大图/长清单打开时 UI 线程停顿；若期间退出或换了图，跳过过期 raster。
+        _ = Task.Run(()=>
         {
-            var bitmap=new BitmapImage();bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;bitmap.StreamSource=stream;bitmap.EndInit();bitmap.Freeze();raster=bitmap;
-        }
+            try
+            {
+                using(var stream=System.IO.File.OpenRead(path))
+                {
+                    var bitmap=new BitmapImage();bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;bitmap.StreamSource=stream;bitmap.EndInit();bitmap.Freeze();
+                    Dispatcher.BeginInvoke(DispatcherPriority.Background,()=>{if(loadedSource==source)raster=bitmap;});
+                }
+            }
+            catch{}
+        });
         if(!video||loadedSource!=source)NextTargetId=0;
         loadedSource=source;Video=video;View.Resize(ActualWidth,ActualHeight);View.Load(source,width,height,orientation,video);
         Boxes=boxes.Select(b=>b.Copy()).ToList();Selected=-1;
