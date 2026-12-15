@@ -85,6 +85,23 @@ def test_merge_external_remaps_ids_and_appends_classes(tmp_path):
     assert any(m['kind'] == 'external_yolo' for m in manifest['merges'])
 
 
+def test_failed_merge_does_not_append_project_classes_or_activate_version(tmp_path, monkeypatch):
+    import studio.merge as module
+    project = make_project(tmp_path/'proj')
+    external = tmp_path/'external'
+    add_ext_sample(external, 'train', 'x1', b'image', ['0 .5 .5 .2 .2'])
+    set_ext_names(external, ['rabbit'])
+    store = DatasetStore(project)
+    def fail(*args):
+        raise OSError('simulated label write failure')
+    monkeypatch.setattr(module, '_write_label', fail)
+    with pytest.raises(OSError, match='simulated'):
+        merge(store, dict(sources=[dict(kind='external_yolo', path=str(external))], accept_new_classes=True))
+    assert project.labels.classes == ['cat', 'dog']
+    assert store.active() is None
+    assert not list(store.versions.iterdir())
+
+
 def test_all_sources_resplit_and_declared_splits_are_discarded(tmp_path):
     """统一重划：所有来源（含声明过 test 的外部目录）原有划分作废，按比例+种子重分。"""
     project = make_project(tmp_path / 'proj')

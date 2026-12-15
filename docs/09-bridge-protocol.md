@@ -141,10 +141,12 @@ Ultralytics 等库可能在导入/推理时给 logger 挂 `StreamHandler(sys.std
 
 | 方法 | 说明 |
 | --- | --- |
-| `annotation.load` | 加载图片（生成无 EXIF 旋转的临时 PNG）、尺寸、方向、框、revision、复核元数据 |
+| `annotation.load` | 加载图片（生成无 EXIF 旋转的临时 PNG）、尺寸、方向、框、revision、复核元数据；含有未确认持久化草稿时 `has_draft=true` |
 | `annotation.save` | 保存标注，可选 `confirm`；支持 `expected_revision` |
+| `annotation.draft.save` | 保存标注草稿（持久化几何，不碰复核状态）；已确认图返回 `saved=false` |
 | `annotation.simplify` | 对 `raw_polygons` 做轮廓简化 |
 | `review.pending` | 批量检查缺标签/空标签/未知类别 |
+| `review.sweep` | 批量审队列：自动确认空标注为负样本等安全样本，返回 `confirmed`/`reviewing`（原因含 `unreviewed`/`stale`/`unknown_class`/`invalid_label`） |
 | `review.confirm` | 确认复核（校验图片、标签、类别、哈希） |
 | `review.reject` | 拒绝复核并记录原因 |
 

@@ -7,6 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .domain import Box, Labels, digest, mask_box, read_json, save_json
+from .track_state import TrackSmoother, DriftTracker
 from .video_sampling import sampling_spec
 
 QUALITY = dict(min_area_ratio=.45, max_area_ratio=1.8, min_iou=.02,
@@ -15,6 +16,9 @@ QUALITY = dict(min_area_ratio=.45, max_area_ratio=1.8, min_iou=.02,
 # 再出现（或新类别加入）的长任务会提前耗尽编号。现在编号只增不减（不封顶），
 # 仅同一时刻的活跃目标数受限；已结束的目标释放名额。
 ACTIVE_LIMIT = 32
+# 帧级 manifest 写盘节流：outputs/targets 实时更新在内存，磁盘仅每 SAVE_INTERVAL
+# 帧批量写（或 pause/commit/关键帧/断路等重要节点），其余由读取侧自愈。
+SAVE_INTERVAL = 16
 
 
 def quality_reason(old, new, config=QUALITY):
@@ -33,6 +37,84 @@ def quality_reason(old, new, config=QUALITY):
     if iou < config['min_iou'] and distance > config['max_center_distance_ratio']:
         return '位置突变'
     return None
+
+
+def quality_assess(old, new, tracker=None, config=QUALITY):
+    """突变判定 + 慢性漂移趋势。tracker 为 per-target DriftTracker（可为 None）。"""
+    chronic = tracker.update(new) if tracker is not None else None
+    return quality_reason(old, new, config) or chronic
+
+
+def _xyxy(value):
+    if hasattr(value, 'x1'):
+        return (value.x1, value.y1, value.x2, value.y2)
+    return (value['x1'], value['y1'], value['x2'], value['y2']) if isinstance(value, dict) else tuple(value[:4])
+
+
+def _translate_rings(rings, dx, dy):
+    if not rings:
+        return rings
+    return [[[point[0] + dx, point[1] + dy] for point in ring] for ring in rings]
+
+
+def diffuse_correction(outputs, labels, frame, before, after, segment_start, diffusion_frames, manual_frames, conflict_names):
+    """把人工纠偏相对原 AI 框的误差增量按线性衰减回填到之前的 AI 导出帧。
+
+    一次人工修正往往对应一段持续漂移，前面已导出的多帧都偏了；这里只处理
+    “已导出、非人工、非复核冲突”的历史帧，按距修正帧的距离线性衰减误差增量，
+    保留原始运动轨迹形状。正向帧由 SAM2 记忆（correct_current）自然传播，
+    因此不触碰 SAM2 内部状态。返回被清洗的帧数。
+
+    历史帧的几何从对应 Labels 文件读取（跟踪已在导出时用 labels.save 持久化），
+    因此 outputs 中不再存储 boxes，manifest 逐帧保存不再带 O(N) boxes 负载。
+    """
+    start = max(int(segment_start), frame - max(0, int(diffusion_frames)))
+    if frame <= start:
+        return 0
+    span = frame - start
+    conflicts = set(conflict_names or ())
+    changed = 0
+    for output in outputs:
+        index = output['frame']
+        if not (start <= index < frame) or index in manual_frames:
+            continue
+        stem = Path(output['image']).stem
+        if stem in conflicts:
+            continue
+        records = {b.target_id: b for b in labels.load(stem)}
+        touched = False
+        for target_id, human in after.items():
+            previous = before.get(target_id)
+            record = records.get(target_id)
+            if previous is None or record is None:
+                continue
+            if record.origin not in (None, 'AI'):
+                continue
+            # 纠偏命令在两处形态下传入：commit 的 incoming 字典（含 'box' 键）与单元测试的
+            # Box / dict(x1…)。这里统一取几何，保持可切换的生产路径正常。
+            geom = human.get('box') if isinstance(human, dict) and 'box' in human else human
+            source, target = _xyxy(previous), _xyxy(geom)
+            delta = tuple(target[i] - source[i] for i in range(4))
+            if max(abs(v) for v in delta) < 1e-4:
+                continue
+            weight = (index - start) / span
+            current = _xyxy(record)
+            x1, x2 = sorted((max(0., min(1., current[0] + delta[0] * weight)),
+                             max(0., min(1., current[2] + delta[2] * weight))))
+            y1, y2 = sorted((max(0., min(1., current[1] + delta[1] * weight)),
+                             max(0., min(1., current[3] + delta[3] * weight))))
+            if x2 - x1 < 1e-4 or y2 - y1 < 1e-4:
+                continue
+            record.x1, record.y1, record.x2, record.y2 = x1, y1, x2, y2
+            dx, dy = delta[0] * weight, delta[1] * weight
+            for field in ('polygons', 'raw_polygons', 'holes'):
+                if getattr(record, field):
+                    setattr(record, field, _translate_rings(getattr(record, field), dx, dy))
+            touched = True
+        if touched:
+            labels.save(stem, list(records.values()))
+            changed += 1
+    return changed
 
 
 class Sam2Backend:
@@ -250,6 +332,19 @@ def run_tracking(worker):
     quality = {**QUALITY, **task.get('quality',{})}
     loss_grace = max(0, int(quality.get('loss_grace_frames', 3)))  # 目标丢失的连续帧宽限；0=立即暂停
     reanchor_every = max(0, int(quality.get('reanchor_frames', 150)))  # 定期重锚间隔；0=关闭。SAM2 时序记忆会累积陈旧帧使 mask 滑离物体，周期性重编码当前 mask 可阻止漂移
+    # 会话内自迭代配置：平滑抑制抖动（减少漂移发生），慢性漂移趋势检测做到
+    # “漂移即暂停交人工”，修正扩散把一次人工纠偏清洗到此前已导出的漂移帧。
+    smoothing = bool(quality.get('smoothing', True))
+    smooth_cfg = dict(min_cutoff=float(quality.get('smooth_min_cutoff', .6)),
+                      beta=float(quality.get('smooth_beta', 0.05)),
+                      d_cutoff=float(quality.get('smooth_d_cutoff', 1.0)))
+    drift_enabled = bool(quality.get('drift_enabled', True))
+    drift_cfg = dict(window=int(quality.get('drift_window', 12)),
+                     center_ratio=float(quality.get('drift_center_ratio', .35)),
+                     area_slope=float(quality.get('drift_area_slope', .04)),
+                     min_iou=float(quality.get('drift_min_iou', .5)))
+    diffusion_frames = max(0, int(quality.get('diffusion_frames', 30)))
+    smoothers, drift_trackers = {}, {}
     control_path = run/'control.json'
     control_path.unlink(missing_ok=True)
     backend = Sam2Backend(task['model'],task.get('device','cpu'),task['imgsz'])
@@ -260,6 +355,7 @@ def run_tracking(worker):
         if not target.get('object_id'):target['object_id']=uuid.uuid5(uuid.NAMESPACE_URL,f'{run}:target:{target_id}').hex
     if targets:backend.start_segment(str(video), start, prepared())
     paused, frame_index, last_preview = not bool(targets), start, -1
+    last_save_frame = start - SAVE_INTERVAL  # 首帧立即落盘，之后每 SAVE_INTERVAL 帧一次
     emit('tracking_state',state='paused' if paused else 'tracking',targets=targets,frame=frame_index)
     finish_requested = False
     loss_counter = {}  # target_id -> 连续丢失帧数（失败分级宽限用）
@@ -319,15 +415,27 @@ def run_tracking(worker):
                             if not (i>=0 and 0<=t['cls']<len(task['classes']) and len(b)==4 and all(math.isfinite(v) for v in b) and 0<=b[0]<b[2]<=1 and 0<=b[1]<b[3]<=1):raise ValueError('目标数据无效')
                             if i not in targets and i<manifest['next_id']:raise ValueError('不能复用已结束目标 ID')
                         next_id=max(manifest['next_id'],int(command.get('next_id',0)),max(incoming,default=-1)+1)
+                        before={i:copy.deepcopy(t['box']) for i,t in targets.items()}
+                        segment_start = backend.start
                         targets=incoming;manifest['next_id']=next_id
+                        # 人工纠偏后，旧的速度/趋势状态已失效，按修正框重新开始估计。
+                        smoothers.clear(); drift_trackers.clear()
                         corrections=[Box(t['cls'],*t['box'],'人工',polygons=t.get('polygons'),holes=t.get('holes'),target_id=i,object_id=t.get('object_id')) for i,t in targets.items()]
                         save_json(run/f'keyframe_{frame_index}.json',dict(frame=frame_index,targets=targets))
                         manual_frames.add(frame_index)
                         for output in manifest['outputs']:
                             if output['frame']==frame_index:
                                 labels.save(Path(output['image']).stem,corrections)
-                                output['boxes']={i:asdict(b) for i,b in zip(targets,corrections)}
                         if backfill:backfill.update(frame_index,corrections,manual=True)
+                        # 会话内自迭代：把这一帧的纠偏误差沿时间回衰减到此前已导出的
+                        # 漂移帧（正向帧由 SAM2 记忆自然传播），一次修正清洗一片帧。
+                        if diffusion_frames and before:
+                            cleaned = diffuse_correction(manifest['outputs'], labels, frame_index, before, incoming,
+                                                         segment_start, diffusion_frames, manual_frames,
+                                                         read_json(run/'backfill_conflicts.json', {}))
+                            if cleaned:
+                                manifest.setdefault('diffusion',[]).append(dict(frame=frame_index,frames=cleaned))
+                                emit('log',message=f'纠偏后沿时间回清洗了 {cleaned} 帧标注，轨迹保持连续')
                     elif action == 'add':
                         target_id = manifest['next_id']
                         if len(targets) >= ACTIVE_LIMIT:
@@ -409,10 +517,15 @@ def run_tracking(worker):
             for target_id,t in targets.items():
                 box = mask_box(masks[target_id],t['cls']) if target_id in masks else None
                 old = Box(t['cls'],*t['box'])
-                reason = quality_reason(old,box,quality) if frame_index != backend.start else ('目标丢失' if box is None else None)
+                tracker = drift_trackers.setdefault(target_id,DriftTracker(**drift_cfg)) if drift_enabled else None
+                reason = quality_assess(old,box,tracker,quality)
+                if frame_index == backend.start:
+                    reason = '目标丢失' if box is None else None  # 首帧无历史，不能做趋势判定
                 if reason:
                     failures[target_id] = reason
                 if box:
+                    if smoothing:
+                        smoothers.setdefault(target_id,TrackSmoother(**smooth_cfg)).smooth(box)
                     box.target_id=target_id
                     box.object_id=t.get("object_id")
                     boxes[target_id] = box
@@ -440,6 +553,7 @@ def run_tracking(worker):
                     else:
                         pending_failures[target_id] = reason
                 if pending_failures:
+                    emit('tracking_quality',frame=frame_index,reasons=pending_failures,action='paused',targets=targets)
                     paused = True
                     manifest['state'] = 'paused'
                     manifest['events'].append(dict(frame=frame_index,action='quality_failure',failures=pending_failures))
@@ -471,11 +585,16 @@ def run_tracking(worker):
                 except Exception:
                     path.unlink(missing_ok=True)
                     raise
-                manifest['outputs'].append(dict(frame=frame_index,timestamp_ms=round(frame_index/fps*1000),image=str(path),
-                                                boxes={i:asdict(b) for i,b in boxes.items()}))
+                # 几何已由 labels.save 写入 Labels 文件；manifest 只登记元数据，
+                # 每帧保存 manifest 不再携带 O(T) boxes 负载（O(N^2) 写总量）。
+                manifest['outputs'].append(dict(frame=frame_index,timestamp_ms=round(frame_index/fps*1000),image=str(path)))
                 written.add(frame_index)
-            manifest.update(checkpoint=frame_index,state='tracking',targets=targets)
-            save_json(manifest_path,manifest)
+            # 每帧全量写 manifest（outputs 增长会使写总量接近 O(N²)）：
+            # pause/commit/keyframe/完成等重要节点即时落盘，其余每 SAVE_INTERVAL 帧批量落盘。
+            if paused or finish_requested or frame_index in human_keyframes or frame_index - last_save_frame >= SAVE_INTERVAL:
+                manifest.update(checkpoint=frame_index,state='paused' if paused else 'tracking',targets=targets)
+                save_json(manifest_path,manifest)
+                last_save_frame = frame_index
             worker.progress((frame_index+1)/total,f'帧 {frame_index+1}/{total}，导出 {len(written)} 张',
                             frame=frame_index+1,total=total,exported=len(written))
     except InterruptedError:

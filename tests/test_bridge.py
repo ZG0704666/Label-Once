@@ -48,9 +48,99 @@ def test_failed_save_never_confirms(service,monkeypatch):
     assert service.snapshot()['images'][0]['status']=='legacy'
 
 
+def test_annotation_draft_save_and_recovery_flow(service, tmp_path):
+    source = tmp_path/'草稿图.png'
+    Image.new('RGB',(20,10)).save(source)
+    name = service.dispatch('images.import',{'paths':[str(source)]})['names'][0]
+    loaded = service.dispatch('annotation.load',{'name':name})
+    assert loaded['has_draft'] is False
+    box = dict(cls=0,x1=.1,y1=.2,x2=.5,y2=.7)
+    draft = service.dispatch('annotation.draft.save',{'name':name,'boxes':[box]})
+    assert draft['saved'] is True
+    loaded = service.dispatch('annotation.load',{'name':name})
+    assert loaded['has_draft'] is True and [b['cls'] for b in loaded['boxes']]==[0]
+    revision = loaded['revision']
+    box['x2'] = .6
+    draft = service.dispatch('annotation.draft.save',{'name':name,'boxes':[box]})
+    assert draft['saved'] is True and draft['revision']==revision+1
+    service.dispatch('review.confirm',{'names':[name]})
+    assert service.dispatch('annotation.load',{'name':name})['has_draft'] is False
+    # 确认后草稿保存被守卫
+    assert service.dispatch('annotation.draft.save',{'name':name,'boxes':[]})['saved'] is False
+
+
+def test_draft_revision_conflict_preserves_newer_geometry(service):
+    Image.new('RGB',(20,10)).save(service.project.images/'draft.png')
+    saved = service.dispatch('annotation.draft.save',dict(name='draft.png', boxes=[], expected_revision=0))
+    with pytest.raises(ValueError):
+        service.dispatch('annotation.draft.save',dict(name='draft.png', boxes=[dict(cls=0,x1=.1,y1=.1,x2=.5,y2=.5)], expected_revision=0))
+    loaded = service.dispatch('annotation.load',dict(name='draft.png'))
+    assert loaded['revision'] == saved['revision']
+    assert loaded['boxes'] == []
+
+
+def test_sweep_keeps_missing_and_changed_confirmed_empty_samples_for_review(service):
+    Image.new('RGB',(20,10)).save(service.project.images/'missing.png')
+    Image.new('RGB',(20,10)).save(service.project.images/'changed.png')
+    service.dispatch('annotation.save',dict(name='changed.png', boxes=[dict(cls=0,x1=.1,y1=.1,x2=.5,y2=.5)], confirm=True))
+    service.dispatch('annotation.save',dict(name='changed.png', boxes=[]))
+    result = service.dispatch('review.sweep',dict(names=['missing.png', 'changed.png']))
+    assert result['confirmed'] == []
+    assert {row['name']:row['reason'] for row in result['reviewing']} == {'missing.png':'missing_label', 'changed.png':'stale'}
+
+
+def test_review_sweep_auto_confirms_safe_samples(service, tmp_path):
+    from studio.domain import Box
+    def imp(stem):
+        src = tmp_path/(stem+'.png')
+        Image.new('RGB',(10,10)).save(src)
+        return service.dispatch('images.import',{'paths':[str(src)]})['names'][0]
+    safe, changed, unknown = imp('安全空'), imp('需人工'), imp('未知类')
+    service.dispatch('annotation.save',{'name':safe,'boxes':[]})
+    service.dispatch('annotation.save',{'name':changed,'boxes':[dict(cls=0,x1=.1,y1=.1,x2=.5,y2=.5)]})
+    service.project.labels.save(Path(unknown).stem, [Box(9,.1,.1,.5,.5)])
+    result = service.dispatch('review.sweep',{'names':[safe, changed, unknown]})
+    assert result['confirmed']==[safe]
+    assert {x['name'] for x in result['reviewing']}=={changed, unknown}
+    statuses = {i['name']:i['status'] for i in service.snapshot()['images']}
+    assert statuses[safe]=='confirmed' and statuses[changed]=='pending' and statuses[unknown]=='pending'
+    with pytest.raises(ValueError):
+        service.dispatch('review.sweep', {'names': ['../outside.png']})
+
+
+def test_task_start_train_auto_activates_dataset_version(service, tmp_path, monkeypatch):
+    from studio.dataset import DatasetStore
+    source = tmp_path/'版本图.png'
+    Image.new('RGB',(10,10)).save(source)
+    name = service.dispatch('images.import',{'paths':[str(source)]})['names'][0]
+    service.dispatch('annotation.save',{'name':name,'boxes':[],'confirm':True})
+    store = DatasetStore(service.project)
+    version = store.create()
+    assert store.active()==version
+    save_json(store.root/'active.json',{'version':''})
+    started=[]
+    monkeypatch.setattr(service.tasks,'start',lambda t: started.append(t))
+    service.dispatch('task.start', dict(kind='train', project=str(service.project.root), options=dict(dataset_version=version)))
+    assert store.active()==version
+    assert started and started[0]['dataset_version']==version
+
+
 def test_stale_project_and_unsafe_name(service):
     with pytest.raises(ValueError):service.dispatch('annotation.load',{'name':'../x.jpg'})
     with pytest.raises(ValueError):service.dispatch('images.trash',{'project':'other-project','names':[]})
+
+
+def test_lightweight_frozen_backend_blocks_ai_rpc_with_actionable_error(tmp_path, monkeypatch):
+    import sys
+    from studio import config
+    from studio.service import StudioService
+    monkeypatch.setattr(sys, 'frozen', True, raising=False)
+    monkeypatch.setattr(config, 'APP_ROOT', tmp_path)
+    (tmp_path/'build-profile.txt').write_text('lightweight', encoding='ascii')
+    with pytest.raises(RuntimeError, match='设置中安装 AI 组件'):
+        StudioService._require_ai_runtime()
+    (tmp_path/'build-profile.txt').write_text('full', encoding='ascii')
+    StudioService._require_ai_runtime()
 
 
 def test_protocol_utf8_errors_and_no_qt(tmp_path):

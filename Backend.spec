@@ -1,9 +1,37 @@
 # Qt is intentionally excluded from the production backend.
+import os
+import sys
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules, collect_dynamic_libs
-hiddenimports = collect_submodules('ultralytics') + collect_submodules('openvino') + ['tensorrt', 'tensorrt_bindings', 'onnxruntime', 'onnxslim', 'torchvision', 'torch.distributed.run', 'studio.bridge', 'studio.worker']
+
+_full = os.environ.get('LABELONCE_BUILD_PROFILE', 'lightweight').lower() == 'full'
+hiddenimports = ['studio.bridge', 'studio.worker']
+datas = []
+binaries = []
+runtime_hooks = []
+excludes = ['pytest', 'notebook', 'IPython', 'PySide6', 'PyQt6', 'PyQt5', 'tkinter', 'tensorflow', 'jax']
+if _full:
+    # Core AI runtime covers SAM2, YOLO inference/training/evaluation and TorchScript.
+    # TensorRT, OpenVINO and ONNX exporters are separate optional accelerators so a
+    # first-run CUDA runtime download remains within the 5 GB delivery budget.
+    hiddenimports += collect_submodules('ultralytics') + ['torchvision', 'torch.distributed.run']
+    datas += collect_data_files('ultralytics')
+    runtime_hooks.append('scripts/rth_torch.py')
+    excludes += ['tensorrt', 'tensorrt_bindings', 'tensorrt_libs', 'onnxruntime', 'onnxslim', 'openvino']
+else:
+    # Main installer stays usable for offline image annotation. Heavy AI support
+    # ships as an optional runtime component and is installed separately.
+    excludes += ['torch', 'torchvision', 'ultralytics', 'tensorrt', 'tensorrt_libs',
+        'onnxruntime', 'onnxslim', 'openvino', 'cuda', 'triton']
+
+# Conda keeps these stdlib dependencies outside DLLs; they must also be present
+# when the frozen app runs on a machine without Conda in PATH.
+for _dll in ('LIBBZ2.dll', 'libexpat.dll', 'libssl-3-x64.dll', 'ffi.dll'):
+    _path = os.path.join(sys.prefix, 'Library', 'bin', _dll)
+    if os.path.isfile(_path):
+        binaries.append((_path, '.'))
+
 a = Analysis(['backend/backend_launch.py'], pathex=['.'], hiddenimports=hiddenimports,
-    datas=collect_data_files('ultralytics'), binaries=collect_dynamic_libs('tensorrt_libs'),
-    runtime_hooks=['scripts/rth_torch.py'], excludes=['pytest','notebook','IPython','PySide6','PyQt6','PyQt5','tkinter','tensorflow','jax'])
+    datas=datas, binaries=binaries, runtime_hooks=runtime_hooks, excludes=excludes)
 pyz = PYZ(a.pure)
 # Force the modern VS2022 CRT from System32 into the bundle. PyInstaller otherwise
 # picks the stale conda-env-root copies (msvcp140 14.16 / vcruntime140_1 14.27),
@@ -19,4 +47,7 @@ for _n in sorted(_CRT_NAMES):
         a.binaries.append((_n, _src, 'BINARY'))
 # Console subsystem preserves stdin/stdout; WPF uses CREATE_NO_WINDOW + redirected pipes.
 exe = EXE(pyz, a.scripts, exclude_binaries=True, name='backend', console=True, debug=False)
-coll = COLLECT(exe, a.binaries, a.datas, name='backend')
+_bundle = 'backend-ai' if _full else 'backend'
+coll = COLLECT(exe, a.binaries, a.datas, name=_bundle)
+with open(os.path.join(DISTPATH, _bundle, 'build-profile.txt'), 'w', encoding='ascii') as _profile:
+    _profile.write('full' if _full else 'lightweight')

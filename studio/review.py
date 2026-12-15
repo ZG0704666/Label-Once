@@ -73,6 +73,49 @@ class ReviewStore:
                                                 reviewed_at=datetime.now().isoformat(timespec='seconds'))
         self.write(records)
 
+    def sweep(self, names):
+        """批量审队列：安全样本自动确认，其余返回待人工确认列表（不做任何改动）。
+
+        规则（与“完成并扫过”一致）：
+        - 明确写入的空标签且从未确认 → 自动确认为负样本；缺标签需人工处理；
+        - 已确认但几何被改动 → 需要人工；
+        - 从未确认且有标注内容 → 需要人工；
+        - 未知/非法类别 → 阻断，给出原因。
+        """
+        records = self.records()
+        confirmed, reviewing = [], []
+        for name in names:
+            if not (self.project.images/name).is_file():
+                reviewing.append({'name': name, 'reason': 'missing_image'})
+                continue
+            if self.status(name, records) == 'confirmed':
+                continue
+            entry = records.get(name) or {}
+            if entry.get('status') == 'confirmed':
+                reviewing.append({'name': name, 'reason': 'stale'})
+                continue
+            try:
+                label_path = self.project.labels.folder / (Path(name).stem + '.txt')
+                if not label_path.is_file():
+                    reviewing.append({'name': name, 'reason': 'missing_label'})
+                    continue
+                boxes = self.project.labels.load(Path(name).stem)
+            except ValueError as exc:
+                reviewing.append({'name': name, 'reason': 'invalid_label', 'detail': str(exc)})
+                continue
+            if any(b.cls >= len(self.project.labels.classes) for b in boxes):
+                reviewing.append({'name': name, 'reason': 'unknown_class'})
+                continue
+            if not boxes:
+                if entry.get('status') == 'rejected':
+                    continue
+                confirmed.append(name)
+                continue
+            reviewing.append({'name': name, 'reason': 'stale' if entry.get('status') == 'confirmed' else 'unreviewed'})
+        if confirmed:
+            self.confirm(confirmed)
+        return dict(confirmed=confirmed, reviewing=reviewing)
+
     def rename(self, mapping):
         records = self.records()
         self.write({mapping.get(name, name): entry for name, entry in records.items()})

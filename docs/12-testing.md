@@ -18,7 +18,7 @@ python -m pip install pytest numpy opencv-python Pillow PyYAML
 python -m pytest -q
 ```
 
-当前结果：**79 passed, 1 skipped**（不需要真实模型/GPU/torch）。
+当前结果：**98 passed, 1 skipped**（不需要真实模型/GPU/torch）；覆盖组件安装安全、轻量运行时能力门禁与流式推理报告。
 
 CI 使用同一套最小依赖，并额外跑 ruff（lint）与 mypy（宽松类型基线），详见 [构建、打包与 CI](./11-build-release-ci.md)。
 
@@ -28,7 +28,6 @@ CI 使用同一套最小依赖，并额外跑 ruff（lint）与 mypy（宽松类
 | --- | --- |
 | `test_domain.py` | Labels/Project 往返、旧格式、类别重排、mask 边界、成对重命名、数据集确定性/增量、质量门 |
 | `test_bridge.py` | JSONL 协议、UTF-8、错误帧、EXIF 保存/确认、失败不确认、过期项目、无 Qt 依赖、worker 错误/取消、单任务、强制停止、坏事件 |
-| `test_prelabel.py` | 零检测替换会清空旧标签 |
 | `test_review_workflow.py` | 导入→复核→训练、非法导入、手动抽帧、真实用户输出导入 |
 | `test_training_pipeline.py` | 分组划分、确定性、导入批次同组、增强参数、预设往返、AdamW 固定、训练参数传递、续训 |
 | `test_segmentation_workflow.py` | 像素往返/复核/分割导出、投影修复/外部冲突、回填保护、未变保存、拓扑门禁、ROI、时间戳抽帧/取消、帧间隔预设、VFR |
@@ -57,8 +56,6 @@ class FakeYOLO:
 - 不需要 torch；
 - 不会触发 torch DLL 初始化问题；
 - 仍能验证参数是否真正到达 `train()`。
-
-`test_prelabel.py` 也使用同样的 `sys.modules` 注入方式。
 
 ### 1.4 常见失败
 

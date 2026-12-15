@@ -36,7 +36,7 @@ public static class UserDialogs
         var panel=new StackPanel{Margin=new Thickness(24)};
         panel.Children.Add(new TextBlock{Text="为这个批次选择起步方式，之后可随时切换。",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,16)});
         string? result=null;
-        foreach(var item in new[]{("手工标注","直接绘制框或多边形"),("SAM 辅助","人工点选或框选，Q/E 连续修正轮廓"),("YOLO 预标注","选择类别映射，批量生成检测框")})
+        foreach(var item in new[]{("手工标注","直接绘制框或多边形"),("SAM 辅助","人工点选或框选，Q/E 连续修正轮廓")})
         {
             var content=new StackPanel();content.Children.Add(new TextBlock{Text=item.Item1,FontWeight=FontWeights.SemiBold});content.Children.Add(new TextBlock{Text=item.Item2,TextWrapping=TextWrapping.Wrap,FontSize=12,Margin=new Thickness(0,4,0,0)});
             var button=new Button{Content=content,HorizontalContentAlignment=HorizontalAlignment.Left,Padding=new Thickness(14),Margin=new Thickness(0,0,0,8)};
@@ -83,6 +83,19 @@ public static class UserDialogs
         var ok=new Button{Content="确认",MinWidth=90,IsDefault=true,Style=(Style)Application.Current.FindResource("Primary")};ok.Click+=(s,e)=>window.DialogResult=true;
         actions.Children.Add(cancel);actions.Children.Add(ok);panel.Children.Add(actions);window.Content=panel;
         return window.ShowDialog()==true;
+    }
+    public static bool? AiInstallIncludesWeights()
+    {
+        var window=new FluentWindow{Title="安装 AI 组件",Width=460,SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterOwner,Owner=Application.Current.MainWindow,Background=new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(29,35,43)),WindowBackdropType=WindowBackdropType.None};
+        var panel=new StackPanel{Margin=new Thickness(22)};
+        panel.Children.Add(new TextBlock{Text="选择安装内容",FontSize=18,FontWeight=FontWeights.SemiBold,Margin=new Thickness(2,0,2,14)});
+        var weights=new CheckBox{Content="同时下载 SAM / YOLO 模型权重",IsChecked=true,Margin=new Thickness(2,4,2,4)};panel.Children.Add(weights);
+        panel.Children.Add(new TextBlock{Text="取消勾选可稍后选择本地权重。",Foreground=System.Windows.Media.Brushes.LightGray,FontSize=12,Margin=new Thickness(24,2,2,16)});
+        var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
+        var cancel=new Button{Content="取消",MinWidth=88,IsCancel=true};cancel.Click+=(_,_)=>window.DialogResult=false;actions.Children.Add(cancel);
+        var install=new Button{Content="开始安装",MinWidth=100,IsDefault=true,Style=(Style)Application.Current.FindResource("Primary"),Margin=new Thickness(8,0,0,0)};install.Click+=(_,_)=>window.DialogResult=true;actions.Children.Add(install);
+        panel.Children.Add(actions);window.Content=panel;
+        return window.ShowDialog()==true?weights.IsChecked==true:null;
     }
     public static Dictionary<string,string>? Gate()
     {

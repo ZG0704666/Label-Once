@@ -107,7 +107,6 @@ runs/train_20261026_101500_ab12cd34/
 
 | kind | 作用 | 主要实现 |
 | --- | --- | --- |
-| `prelabel` | YOLO 批量预标注 | `Worker.prelabel` |
 | `model_info` | 读取模型类别表 | `Worker.model_info` |
 | `sam` | 单图 SAM 分割 | `Worker.sam` |
 | `train` | 训练 / 续训 | `Worker.train` |

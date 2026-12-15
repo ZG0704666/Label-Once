@@ -1,6 +1,8 @@
 $ErrorActionPreference = 'Stop'
 $sourceRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
-$workspaceRoot = [IO.Path]::GetFullPath((Join-Path $sourceRoot '..\..'))
+# 仓库根即工作区根：.tools 与 Release\TrainStudio-WPF 都在仓库根下
+# （历史布局下仓库嵌套两层；现在的布局下指到仓库根）
+$workspaceRoot = [IO.Path]::GetFullPath((Join-Path $sourceRoot '.'))
 $pythonPath = if ($env:LABELONCE_PYTHON) { $env:LABELONCE_PYTHON } else { Join-Path $env:USERPROFILE 'anaconda3\envs\labelonce\python.exe' }
 $dotnetPath = Join-Path $workspaceRoot '.tools\dotnet\dotnet.exe'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'

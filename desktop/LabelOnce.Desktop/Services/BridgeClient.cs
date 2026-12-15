@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
+using LabelOnce.Core;
 namespace LabelOnce.Desktop.Services;
 
 public sealed class BridgeClient : IDisposable
@@ -16,14 +17,23 @@ public sealed class BridgeClient : IDisposable
     public event Action<string>? Log;
     public event Action<string>? Faulted;
     public bool Alive => process is {HasExited:false};
+    public bool SupportsAi { get; private set; }
+    public string? BackendOverride { get; set; }
     public void Start()
     {
         if(Alive)return;
         process?.Dispose();process=null;
         string root=AppContext.BaseDirectory;
-        string backend=Environment.GetEnvironmentVariable("LABELONCE_BACKEND")??Path.Combine(root,"backend","backend.exe");
+        string? sourceOverride=Environment.GetEnvironmentVariable("LABELONCE_SOURCE");
+        string backend=BackendOverride??Environment.GetEnvironmentVariable("LABELONCE_BACKEND")??
+            (sourceOverride is null?new AiComponentInstaller().ActiveBackend():null)??Path.Combine(root,"backend","backend.exe");
         var info=new ProcessStartInfo {UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardInputEncoding=new UTF8Encoding(false),StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8};
-        if(File.Exists(backend)){info.FileName=backend;info.ArgumentList.Add("--bridge");info.WorkingDirectory=Path.GetDirectoryName(backend)!;}
+        if(File.Exists(backend))
+        {
+            info.FileName=backend;info.ArgumentList.Add("--bridge");info.WorkingDirectory=Path.GetDirectoryName(backend)!;
+            var profile=Path.Combine(info.WorkingDirectory,"build-profile.txt");
+            SupportsAi=!File.Exists(profile)||File.ReadAllText(profile).Trim()=="full";
+        }
         else
         {
             string? source=Environment.GetEnvironmentVariable("LABELONCE_SOURCE");
@@ -32,6 +42,7 @@ public sealed class BridgeClient : IDisposable
             if(source is null)throw new FileNotFoundException("未找到 backend/backend.exe。请运行 desktop/scripts/start.ps1 或使用完整发布目录。");
             string python=Environment.GetEnvironmentVariable("LABELONCE_PYTHON")??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"anaconda3","envs","labelonce","python.exe");
             info.FileName=python;info.WorkingDirectory=source;info.ArgumentList.Add("-X");info.ArgumentList.Add("utf8");info.ArgumentList.Add("-m");info.ArgumentList.Add("studio.bridge");
+            SupportsAi=true;
         }
         info.Environment["PYTHONUTF8"]="1";info.Environment["YOLO_AUTOINSTALL"]="False";
         process=Process.Start(info)??throw new IOException("无法启动业务后端");
@@ -82,7 +93,7 @@ public sealed class BridgeClient : IDisposable
             try{await process!.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new {version=1,id,method,@params=parameters??new {}}));await process.StandardInput.FlushAsync();}
             finally{writer.Release();}
             try{return await completion.Task.WaitAsync(TimeSpan.FromMinutes(30));}
-            catch(TaskCanceledException){throw new IOException("后端响应超时（30 分钟未应答，后台可能仍在处理）；可稍后重试或到日志页查看进展。");}
+            catch(TimeoutException){throw new IOException("后端响应超时（30 分钟未应答，后台可能仍在处理）；可稍后重试或到日志页查看进展。");}
         }
         finally{pending.TryRemove(id,out _);}
     }
