@@ -1,20 +1,23 @@
 using System.Diagnostics;
+using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace LabelOnce.Core;
 
-public sealed record ComponentAsset(string Asset, string Sha256, long Size, long UnpackedSize, ComponentPart[]? Parts = null);
-public sealed record ComponentPart(string Asset, string Sha256, long Size);
-public sealed record ComponentManifest(int Schema, string Version, ComponentAsset Runtime, ComponentAsset? Weights);
-public sealed record ComponentProgress(string Stage, double Fraction);
+public sealed record ComponentAsset(string Asset, string Sha256, long Size, long UnpackedSize, ComponentPart[]? Parts = null, string? ModelScopePath = null);
+public sealed record ComponentPart(string Asset, string Sha256, long Size, string? ModelScopePath = null);
+public sealed record ComponentManifest(int Schema, string Version, ComponentAsset Runtime, ComponentAsset? Weights, string? ModelScopeRepo = null, string? ModelScopeRevision = null);
+public sealed record ComponentProgress(string Stage, double Fraction, long ReceivedBytes = 0, long TotalBytes = 0, double BytesPerSecond = 0, TimeSpan? Remaining = null);
 
 /// <summary>Installs a release in isolation; a failed download never changes the active runtime.</summary>
 public sealed class AiComponentInstaller
 {
     public const string ReleaseRoot = "https://github.com/ZG0704666/Label-Once/releases/";
+    public const string DefaultModelScopeRepo = "ZG0704666/labelonce-ai";
     static readonly HttpClient DefaultHttp = new() { Timeout = TimeSpan.FromMinutes(60) };
     static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
     readonly string root;
@@ -46,7 +49,7 @@ public sealed class AiComponentInstaller
     }
 
     public async Task<string> InstallAsync(bool includeWeights, IProgress<ComponentProgress>? progress = null,
-        CancellationToken cancellationToken = default, string? localManifest = null)
+        CancellationToken cancellationToken = default, string? localManifest = null, string source = "ModelScope")
     {
         Directory.CreateDirectory(root);
         string staging = Path.Combine(root, ".install-" + Guid.NewGuid().ToString("N"));
@@ -54,11 +57,9 @@ public sealed class AiComponentInstaller
         try
         {
             progress?.Report(new("读取组件清单", 0));
-            byte[] data = localManifest is null
-                ? await http.GetByteArrayAsync(ReleaseRoot + "latest/download/ai-runtime-manifest.json", cancellationToken)
-                : await File.ReadAllBytesAsync(localManifest, cancellationToken);
-            if (data.Length > 1024 * 1024) throw new InvalidDataException("AI 组件清单过大");
-            var manifest = JsonSerializer.Deserialize<ComponentManifest>(data, JsonOptions) ?? throw new InvalidDataException("AI 组件清单为空");
+            var manifest = localManifest is null
+                ? await ReadRemoteManifestAsync(source, progress, cancellationToken)
+                : await ReadLocalManifestAsync(localManifest, cancellationToken);
             if (manifest.Schema != 1) throw new InvalidDataException("AI 组件清单版本不支持，请更新桌面端");
             SafeSegment(manifest.Version);
             if (manifest.Runtime is null) throw new InvalidDataException("清单缺少运行时");
@@ -66,24 +67,63 @@ public sealed class AiComponentInstaller
             if (includeWeights) assets.Add(manifest.Weights ?? throw new InvalidDataException("此发布没有模型权重组件；可仅安装运行时并选择本地权重"));
             foreach (var asset in assets) ValidateAsset(asset);
             var totalBytes = assets.Sum(a => a.Size);
-            var partAssemblyBytes = assets.Where(a => a.Parts is { Length: > 0 }).Sum(a => a.Size);
-            var requiredSpace = checked(totalBytes + partAssemblyBytes + assets.Sum(a => a.UnpackedSize) + 512L * 1024 * 1024);
+            long missingDownloadBytes = localManifest is null ? MissingDownloadBytes(assets, manifest.Version) : 0;
+            var requiredSpace = checked(totalBytes + missingDownloadBytes + assets.Sum(a => a.UnpackedSize) + 512L * 1024 * 1024);
             var drive = new DriveInfo(Path.GetPathRoot(root)!);
             if (drive.AvailableFreeSpace < requiredSpace)
                 throw new IOException($"磁盘空间不足：需要约 {requiredSpace / 1024d / 1024 / 1024:F1} GiB 可用空间（含临时下载与解压空间）");
             long completed = 0;
+            long lastReportedBytes = 0;
+            double lastFraction = 0;
+            long lastReportTicks = Stopwatch.GetTimestamp();
+            double lastSpeed = 0;
+            var reportLock = new object();
+            string downloadRoot = Path.Combine(root, ".downloads", manifest.Version);
+            var cachedFiles = new ConcurrentBag<string>();
+            void ReportDownload(string stage, long received)
+            {
+                lock (reportLock)
+                {
+                    long bytes = Math.Max(lastReportedBytes, Math.Clamp(completed + received, 0, totalBytes));
+                    double fraction = Math.Max(lastFraction, .75 * bytes / totalBytes);
+                    long now = Stopwatch.GetTimestamp();
+                    double elapsed = (now - lastReportTicks) / (double)Stopwatch.Frequency;
+                    if (elapsed < .25 && bytes < totalBytes && bytes > 0) return;
+                    double speed = elapsed > 0 ? Math.Max(0, (bytes - lastReportedBytes) / elapsed) : 0;
+                    if (speed > 0) lastSpeed = lastSpeed == 0 ? speed : .3 * speed + .7 * lastSpeed;
+                    speed = lastSpeed;
+                    double remainingBytes = Math.Max(0, totalBytes - bytes);
+                    TimeSpan? remaining = speed > 0 ? TimeSpan.FromSeconds(remainingBytes / speed) : null;
+                    lastReportedBytes = Math.Max(lastReportedBytes, bytes);
+                    lastReportTicks = now;
+                    lastFraction = fraction;
+                    progress?.Report(new(stage, fraction, bytes, totalBytes, speed, remaining));
+                }
+            }
             var payload = Path.Combine(staging, "payload");
             Directory.CreateDirectory(payload);
+            var archives = new List<(ComponentAsset Asset, string Path)>();
             foreach (var asset in assets)
             {
                 var archive = Path.Combine(staging, asset.Asset);
-                await FetchAssetAsync(asset, manifest.Version, localManifest, archive,
-                    received => progress?.Report(new("下载 " + asset.Asset, .75 * (completed + received) / totalBytes)), cancellationToken);
-                progress?.Report(new("校验 " + asset.Asset, .76));
-                await VerifyAsync(archive, asset, cancellationToken);
-                progress?.Report(new("解压 " + asset.Asset, .8));
-                await Task.Run(() => Extract(archive, payload, asset.UnpackedSize, cancellationToken), cancellationToken);
+                await FetchAssetAsync(asset, manifest, source, localManifest, archive, downloadRoot,
+                    cachedFiles, ReportDownload, cancellationToken);
+                archives.Add((asset, archive));
                 completed += asset.Size;
+            }
+            progress?.Report(new("校验组件", .75));
+            for (int i = 0; i < archives.Count; i++)
+            {
+                var (asset, archive) = archives[i];
+                await VerifyAsync(archive, asset, cancellationToken);
+                progress?.Report(new("校验 " + asset.Asset, .75 + .05 * (i + 1) / archives.Count));
+            }
+            for (int i = 0; i < archives.Count; i++)
+            {
+                var (asset, archive) = archives[i];
+                progress?.Report(new("解压 " + asset.Asset, .80 + .14 * i / archives.Count));
+                await Task.Run(() => Extract(archive, payload, asset.UnpackedSize, cancellationToken), cancellationToken);
+                progress?.Report(new("解压 " + asset.Asset, .80 + .14 * (i + 1) / archives.Count));
             }
             string executable = Path.Combine(payload, "backend", "backend.exe");
             if (!File.Exists(executable)) throw new InvalidDataException("运行时缺少 backend/backend.exe");
@@ -97,9 +137,85 @@ public sealed class AiComponentInstaller
             await File.WriteAllTextAsync(pointerTemp, JsonSerializer.Serialize(name), cancellationToken);
             File.Move(pointerTemp, Pointer, overwrite: true);
             progress?.Report(new("AI 组件已安装", 1));
+            foreach (var file in cachedFiles)
+            {
+                if (File.Exists(file)) File.Delete(file);
+                if (File.Exists(file + ".partial")) File.Delete(file + ".partial");
+            }
             return target;
         }
         finally { if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); }
+    }
+
+    async Task<ComponentManifest> ReadRemoteManifestAsync(string source, IProgress<ComponentProgress>? progress, CancellationToken token)
+    {
+        bool preferModelScope = !source.Equals("GitHub", StringComparison.OrdinalIgnoreCase);
+        var sources = preferModelScope
+            ? new (string Name, Uri Uri)[]
+            {
+                ("ModelScope", ModelScopeAsset(DefaultModelScopeRepo, "master", "ai-runtime-manifest.json")),
+                ("GitHub", new Uri(ReleaseRoot + "latest/download/ai-runtime-manifest.json"))
+            }
+            : [("GitHub", new Uri(ReleaseRoot + "latest/download/ai-runtime-manifest.json"))];
+        Exception? lastError = null;
+        foreach (var item in sources)
+        {
+            progress?.Report(new(item.Name == "GitHub" && preferModelScope ? "ModelScope 清单不可用，切换到 GitHub" : $"读取 {item.Name} 清单", 0));
+            try
+            {
+                using var response = await http.GetAsync(item.Uri, HttpCompletionOption.ResponseHeadersRead, token);
+                response.EnsureSuccessStatusCode();
+                if (response.Content.Headers.ContentLength is > 1024 * 1024) throw new InvalidDataException("AI 组件清单过大");
+                await using var stream = await response.Content.ReadAsStreamAsync(token);
+                using var output = new MemoryStream();
+                var buffer = new byte[16 * 1024];
+                int count;
+                while ((count = await stream.ReadAsync(buffer, token)) > 0)
+                {
+                    if (output.Length + count > 1024 * 1024) throw new InvalidDataException("AI 组件清单过大");
+                    output.Write(buffer, 0, count);
+                }
+                return JsonSerializer.Deserialize<ComponentManifest>(output.ToArray(), JsonOptions)
+                    ?? throw new InvalidDataException("AI 组件清单为空");
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception exc) when (exc is HttpRequestException or IOException or JsonException or InvalidDataException)
+            {
+                lastError = exc;
+                if (item.Name == "GitHub" || !preferModelScope) break;
+            }
+        }
+        if (lastError is HttpRequestException httpError) throw httpError;
+        throw new IOException("无法读取 AI 组件清单，请检查网络或重试", lastError);
+    }
+
+    static async Task<ComponentManifest> ReadLocalManifestAsync(string path, CancellationToken token)
+    {
+        var info = new FileInfo(path);
+        if (!info.Exists || info.Length > 1024 * 1024) throw new InvalidDataException("AI 组件清单不存在或过大");
+        var data = await File.ReadAllBytesAsync(path, token);
+        return JsonSerializer.Deserialize<ComponentManifest>(data, JsonOptions) ?? throw new InvalidDataException("AI 组件清单为空");
+    }
+
+    long MissingDownloadBytes(IEnumerable<ComponentAsset> assets, string version)
+    {
+        long missing = 0;
+        string folder = Path.Combine(root, ".downloads", version);
+        foreach (var asset in assets)
+        {
+            var files = asset.Parts is { Length: > 0 }
+                ? asset.Parts.Select(part => (part.Sha256, part.Size))
+                : [(asset.Sha256, asset.Size)];
+            foreach (var (sha256, size) in files)
+            {
+                string cache = CachePath(folder, sha256);
+                if (File.Exists(cache) && new FileInfo(cache).Length == size) continue;
+                string partial = cache + ".partial";
+                long received = File.Exists(partial) ? new FileInfo(partial).Length : 0;
+                missing = checked(missing + (received <= size ? size - received : size));
+            }
+        }
+        return missing;
     }
 
     static void ValidateAsset(ComponentAsset asset)
@@ -114,61 +230,178 @@ public sealed class AiComponentInstaller
             foreach (var part in asset.Parts)
             {
                 SafeSegment(part.Asset);
+                if (part.ModelScopePath is not null) SafeModelScopePath(part.ModelScopePath);
                 if (part.Size <= 0 || part.Size > 1900000000 || part.Sha256 is null || part.Sha256.Length != 64 || !part.Sha256.All(Uri.IsHexDigit))
                     throw new InvalidDataException("AI 组件分片清单无效");
             }
         }
+        if (asset.ModelScopePath is not null) SafeModelScopePath(asset.ModelScopePath);
     }
 
-    async Task FetchAssetAsync(ComponentAsset asset, string version, string? localManifest, string destination,
-        Action<long> report, CancellationToken token)
+    async Task FetchAssetAsync(ComponentAsset asset, ComponentManifest manifest, string source, string? localManifest,
+        string destination, string downloadRoot, ConcurrentBag<string> cachedFiles, Action<string, long> report, CancellationToken token)
     {
-        var parts = asset.Parts;
-        if (parts is not { Length: > 0 })
+        if (localManifest is not null)
         {
-            if (localManifest is null)
+            var local = Path.GetDirectoryName(Path.GetFullPath(localManifest))!;
+            if (asset.Parts is not { Length: > 0 })
             {
-                var uri = ReleaseAsset(version, asset.Asset);
-                await DownloadAsync(uri, destination, asset.Size, report, token);
+                await CopyAndVerifySizeAsync(Path.Combine(local, asset.Asset), destination, asset.Size, received => report("读取本地 " + asset.Asset, received), token);
+                return;
             }
-            else
+            long localTotal = 0;
+            await using var localOutput = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1024 * 1024, true);
+            foreach (var part in asset.Parts)
             {
-                var source = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(localManifest))!, asset.Asset);
-                await CopyAndVerifySizeAsync(source, destination, asset.Size, report, token);
+                token.ThrowIfCancellationRequested();
+                string partPath = Path.Combine(local, part.Asset);
+                await VerifyPartAsync(partPath, part, token);
+                await using var input = File.OpenRead(partPath);
+                await input.CopyToAsync(localOutput, 1024 * 1024, token);
+                localTotal += part.Size;
+                report("读取本地 " + asset.Asset, localTotal);
             }
+            if (localTotal != asset.Size) throw new InvalidDataException("AI 组件分片拼接大小不完整");
             return;
         }
 
-        long total = 0;
-        foreach (var part in parts)
+        Directory.CreateDirectory(downloadRoot);
+        source = source.Equals("GitHub", StringComparison.OrdinalIgnoreCase) ? "GitHub" : "ModelScope";
+        var parts = asset.Parts;
+        if (parts is not { Length: > 0 })
         {
-            token.ThrowIfCancellationRequested();
-            var path = destination + ".part-" + Guid.NewGuid().ToString("N");
+            var cache = CachePath(downloadRoot, asset.Sha256);
+            cachedFiles.Add(cache);
+            await DownloadVerifiedAsync(asset.Asset, asset.Size, asset.Sha256, asset.ModelScopePath, manifest,
+                source, ReleaseAsset(manifest.Version, asset.Asset), cache, report, token);
+            await using (var input = File.OpenRead(cache))
+            await using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1024 * 1024, true))
+                await input.CopyToAsync(output, 1024 * 1024, token);
+            return;
+        }
+
+        var received = new ConcurrentDictionary<string, long>(StringComparer.Ordinal);
+        using var throttle = new SemaphoreSlim(2, 2);
+        var downloads = parts.Select(async part =>
+        {
+            await throttle.WaitAsync(token);
             try
             {
-                if (localManifest is null) await DownloadAsync(ReleaseAsset(version, part.Asset), path, part.Size, received => report(total + received), token);
-                else await CopyAndVerifySizeAsync(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(localManifest))!, part.Asset), path, part.Size, received => report(total + received), token);
-                await using (var input = File.OpenRead(path))
-                {
-                    var hash = Convert.ToHexString(await SHA256.HashDataAsync(input, token));
-                    if (!CryptographicOperations.FixedTimeEquals(Convert.FromHexString(hash), Convert.FromHexString(part.Sha256)))
-                        throw new InvalidDataException("AI 组件分片 SHA-256 校验失败");
-                }
-                await using var source = File.OpenRead(path);
-                await using var output = new FileStream(destination, total == 0 ? FileMode.Create : FileMode.Append, FileAccess.Write, FileShare.None, 1024 * 1024, true);
-                var buffer = new byte[1024 * 1024];
-                int count;
-                long inPart = 0;
-                while ((count = await source.ReadAsync(buffer, token)) > 0)
-                {
-                    await output.WriteAsync(buffer.AsMemory(0, count), token);
-                    inPart += count;
-                }
-                total += inPart;
+                token.ThrowIfCancellationRequested();
+                string cache = CachePath(downloadRoot, part.Sha256);
+                cachedFiles.Add(cache);
+                await DownloadVerifiedAsync(part.Asset, part.Size, part.Sha256, part.ModelScopePath, manifest,
+                    source, ReleaseAsset(manifest.Version, part.Asset), cache, (stage, amount) =>
+                    {
+                        received[part.Asset] = amount;
+                        report(stage, received.Values.Sum());
+                    }, token);
+                received[part.Asset] = part.Size;
             }
-            finally { if (File.Exists(path)) File.Delete(path); }
+            finally { throttle.Release(); }
+        }).ToArray();
+        await Task.WhenAll(downloads);
+
+        await using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1024 * 1024, true))
+        {
+            foreach (var part in parts)
+            {
+                token.ThrowIfCancellationRequested();
+                var cache = CachePath(downloadRoot, part.Sha256);
+                await using var input = File.OpenRead(cache);
+                await input.CopyToAsync(output, 1024 * 1024, token);
+            }
         }
-        if (total != asset.Size) throw new InvalidDataException("AI 组件分片拼接大小不完整");
+        if (parts.Sum(part => part.Size) != asset.Size) throw new InvalidDataException("AI 组件分片拼接大小不完整");
+    }
+
+    async Task DownloadVerifiedAsync(string name, long size, string sha256, string? modelScopePath,
+        ComponentManifest manifest, string preferredSource, Uri releaseUri, string cache, Action<string, long> report,
+        CancellationToken token)
+    {
+        if (await IsValidFileAsync(cache, size, sha256, token)) { report("读取缓存 " + name, size); return; }
+        if (File.Exists(cache)) File.Delete(cache);
+        var partial = cache + ".partial";
+        var sources = new List<(string Name, Uri Uri)>();
+        if (preferredSource == "ModelScope" && modelScopePath is not null && manifest.ModelScopeRepo is not null)
+            sources.Add(("ModelScope", ModelScopeAsset(manifest.ModelScopeRepo, manifest.ModelScopeRevision ?? "master", modelScopePath)));
+        if (preferredSource == "ModelScope" && sources.Count == 0)
+            report("ModelScope 暂不可用，改用 GitHub", 0);
+        sources.Add(("GitHub", releaseUri));
+        Exception? lastError = null;
+        foreach (var item in sources)
+        {
+            if (item.Name == "GitHub" && preferredSource == "ModelScope")
+                report("切换到 GitHub 下载 " + name, 0);
+            else
+                report("从 " + item.Name + " 下载 " + name, File.Exists(partial) ? new FileInfo(partial).Length : 0);
+            for (int attempt = 1; attempt <= 3; attempt++)
+            {
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    await DownloadAsync(item.Uri, partial, size, amount => report("从 " + item.Name + " 下载 " + name, amount), token);
+                    await VerifyPartAsync(partial, new ComponentPart(name, sha256, size), token);
+                    File.Move(partial, cache, overwrite: true);
+                    report("从 " + item.Name + " 下载 " + name, size);
+                    return;
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                catch (Exception exc) when (exc is HttpRequestException or IOException or InvalidDataException or OperationCanceledException)
+                {
+                    lastError = exc;
+                    if (exc is InvalidDataException && File.Exists(partial)) File.Delete(partial);
+                    if (!ShouldRetry(exc) || attempt == 3) break;
+                    await Task.Delay(TimeSpan.FromMilliseconds(500 * attempt), token);
+                }
+            }
+        }
+        if (lastError is HttpRequestException httpError) throw httpError;
+        throw new IOException($"AI 组件 {name} 下载失败；请检查网络或切换下载源", lastError);
+    }
+
+    static string CachePath(string folder, string sha256) => Path.Combine(folder, sha256.ToLowerInvariant() + ".blob");
+
+    static bool ShouldRetry(Exception exception) => exception switch
+    {
+        HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.Unauthorized } => false,
+        InvalidDataException => false,
+        _ => true
+    };
+
+    static Uri ModelScopeAsset(string repository, string revision, string path)
+    {
+        var segments = repository.Split('/');
+        if (segments.Length != 2 || segments.Any(segment => string.IsNullOrWhiteSpace(segment) || segment is "." or ".." || segment.Any(ch => !(char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_' or '.'))))
+            throw new InvalidDataException("ModelScope 仓库配置无效");
+        SafeModelScopePath(path);
+        SafeSegment(revision);
+        string route = string.Join('/', segments.Select(Uri.EscapeDataString));
+        return new Uri($"https://www.modelscope.cn/api/v1/models/{route}/repo?Revision={Uri.EscapeDataString(revision)}&FilePath={Uri.EscapeDataString(path)}");
+    }
+
+    static void SafeModelScopePath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path.StartsWith('/') || path.Contains('\\') || path.Contains(':') ||
+            path.Split('/').Any(segment => segment is "" or "." or ".."))
+            throw new InvalidDataException("ModelScope 组件路径无效");
+    }
+
+    static async Task<bool> IsValidFileAsync(string path, long size, string sha256, CancellationToken token)
+    {
+        if (!File.Exists(path) || new FileInfo(path).Length != size) return false;
+        try { await VerifyPartAsync(path, new ComponentPart(Path.GetFileName(path), sha256, size), token); return true; }
+        catch (InvalidDataException) { return false; }
+    }
+
+    static async Task VerifyPartAsync(string path, ComponentPart part, CancellationToken token)
+    {
+        var info = new FileInfo(path);
+        if (!info.Exists || info.Length != part.Size) throw new InvalidDataException("AI 组件分片大小与清单不一致");
+        await using var input = File.OpenRead(path);
+        var hash = await SHA256.HashDataAsync(input, token);
+        if (!CryptographicOperations.FixedTimeEquals(hash, Convert.FromHexString(part.Sha256)))
+            throw new InvalidDataException("AI 组件分片 SHA-256 校验失败");
     }
 
     static Uri ReleaseAsset(string version, string asset) =>
@@ -225,22 +458,50 @@ public sealed class AiComponentInstaller
 
     async Task DownloadAsync(Uri uri, string destination, long size, Action<long> report, CancellationToken token)
     {
-        using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token);
-        response.EnsureSuccessStatusCode();
-        if (response.Content.Headers.ContentLength is long length && length != size) throw new InvalidDataException("AI 组件下载大小与清单不一致");
-        await using var source = await response.Content.ReadAsStreamAsync(token);
-        await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1024 * 1024, true);
-        var buffer = new byte[1024 * 1024];
-        long received = 0;
-        int count;
-        while ((count = await source.ReadAsync(buffer, token)) > 0)
+        long received = File.Exists(destination) ? new FileInfo(destination).Length : 0;
+        if (received > size) { File.Delete(destination); received = 0; }
+        if (received == size) { report(received); return; }
+        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        if (received > 0) request.Headers.Range = new RangeHeaderValue(received, null);
+        using var inactivity = CancellationTokenSource.CreateLinkedTokenSource(token);
+        inactivity.CancelAfter(TimeSpan.FromSeconds(60));
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, inactivity.Token);
+        if (received > 0 && response.StatusCode == System.Net.HttpStatusCode.RequestedRangeNotSatisfiable)
         {
+            response.Dispose();
+            File.Delete(destination);
+            await DownloadAsync(uri, destination, size, report, token);
+            return;
+        }
+        if (received > 0 && response.StatusCode == System.Net.HttpStatusCode.OK)
+        {
+            File.Delete(destination);
+            received = 0;
+        }
+        else if (received > 0 && response.StatusCode == System.Net.HttpStatusCode.PartialContent)
+        {
+            if (response.Content.Headers.ContentRange?.From != received)
+                throw new InvalidDataException("AI 组件续传位置与服务器响应不一致");
+        }
+        response.EnsureSuccessStatusCode();
+        long expectedResponseBytes = size - received;
+        if (response.Content.Headers.ContentLength is long length && length != expectedResponseBytes)
+            throw new InvalidDataException("AI 组件下载大小与清单不一致");
+        await using var source = await response.Content.ReadAsStreamAsync(token);
+        await using var output = new FileStream(destination, received > 0 ? FileMode.Open : FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 1024, true);
+        if (received > 0) output.Seek(0, SeekOrigin.End);
+        var buffer = new byte[1024 * 1024];
+        report(received);
+        int count;
+        while ((count = await source.ReadAsync(buffer, inactivity.Token)) > 0)
+        {
+            inactivity.CancelAfter(TimeSpan.FromSeconds(60));
             received += count;
             if (received > size) throw new InvalidDataException("AI 下载超过清单大小");
             await output.WriteAsync(buffer.AsMemory(0, count), token);
             report(received);
         }
-        if (received != size) throw new InvalidDataException("AI 组件下载不完整，请重试");
+        if (received != size) throw new IOException("AI 组件下载不完整，请重试");
     }
 
     static void SafeSegment(string value)

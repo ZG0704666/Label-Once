@@ -46,7 +46,7 @@ Label Once（You Only Label Once）是一个面向 Windows 本地部署的 AI �
 
 ### 工程与质量
 
-- [11 · 构建、打包与 CI](./11-build-release-ci.md)：PyInstaller、WPF 发布、CI 作业与产物。
+- [11 · 构建、打包与 CI](./11-build-release-ci.md)：PyInstaller、WPF 发布、ModelScope 默认镜像、发布校验与 CI。
 - [12 · 测试与验收](./12-testing.md)：Python 测试矩阵、.NET 测试、验收脚本与运行方式。
 - [13 · 故障排查](./13-troubleshooting.md)：CI、torch DLL、后端连接、Qt、SAM2、导出等常见问题。
 - [14 · 术语表](./14-glossary.md)：项目内高频概念与缩写。
