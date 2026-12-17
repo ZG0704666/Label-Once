@@ -52,7 +52,9 @@
 
 SAM2.1 Tiny 的 ModelScope 文件 SHA-256 与 Meta 官方文件相同；YOLO11n 的 ModelScope 文件与 Ultralytics 官方 v8.3.0 文件相同。SAM2.1 权重按 `sam2.1_t.pt` 命名安装，使 Ultralytics 选择 SAM2.1 配置。模型许可分别遵循 [SAM 2 Apache-2.0](https://github.com/facebookresearch/sam2/blob/main/LICENSE) 与 [Ultralytics AGPL-3.0](https://github.com/ultralytics/ultralytics/blob/main/LICENSE)。
 
-自定义 CUDA 推理/训练运行时不是公开模型权重，仍需由 Label Once 对应版本的 GitHub Release 提供。运行时清单从 GitHub Release 读取；只有清单显式配置了 ModelScope 路径时，运行时下载才会先尝试镜像。若该版本 Release 尚未发布，AI 运行时暂不可下载，模型镜像不能替代运行时。YOLO/SAM 权重无需由 Label Once 重新打包或上传。
+自定义 CUDA 推理/训练运行时不是公开模型权重，没有可替代它的第三方上游包。运行时清单从 GitHub Release 读取；只有清单配置了 ModelScope 仓库、运行时路径，并且对应文件已上传到该仓库时，下载器才会先尝试镜像。镜像缺失、不可用或校验失败时会回退到该版本 GitHub Release。仅在清单里生成 modelScopePath 不代表镜像资产已发布。
+
+截至 2026-12-17，GitHub 最新发布 v1.0.0 的运行时清单未配置 modelScopeRepo 或运行时分片路径，因此运行时会从 GitHub 下载；SAM/YOLO 权重仍默认从各自的 ModelScope 仓库下载。工作区 v1.0.1 清单包含镜像路径，但必须先上传清单列出的全部文件，再运行 python scripts/checks/check_ai_mirror.py --assets dist/ai-components --remote 完整验证，才能让运行时实际走 ModelScope。
 
 离线安装仍接受 `ai-runtime-manifest.json`、运行时 ZIP 分片和可选权重 ZIP。离线包中的文件在解压前校验 SHA-256；更新线上下载清单时，同一版本资产不可覆盖，模型文件内容变化时须更新固定校验值。
 

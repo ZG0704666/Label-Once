@@ -26,7 +26,7 @@ public partial class StudioViewModel : ObservableObject, IDisposable
     [ObservableProperty] string aiComponentsDirectory=AiComponentInstaller.DefaultRoot;
     public string AiDownloadSourceHint => AiDownloadSource=="GitHub"
         ? "优先使用 GitHub Release；模型权重使用对应官方源。"
-        : "优先使用 ModelScope。运行时需由版本清单提供镜像；没有镜像时会提示并回退 GitHub。";
+        : "ModelScope 优先。运行时清单或镜像资产缺失、不可用时，自动回退 GitHub。";
     public string[] AiDownloadSources { get; }=["ModelScope","GitHub"];
     partial void OnAiDownloadSourceChanged(string value)=>OnPropertyChanged(nameof(AiDownloadSourceHint));
     public IRelayCommand CancelAiInstallCommand { get; }
@@ -923,8 +923,8 @@ public partial class StudioViewModel : ObservableObject, IDisposable
     {
         const string missingMirror="ModelScope 暂不可用，改用";
         if(stage.StartsWith(missingMirror,StringComparison.Ordinal))return "当前版本未配置 ModelScope 镜像，正在切换到 "+stage[missingMirror.Length..];
-        if(stage.StartsWith("切换到GitHub下载 ",StringComparison.Ordinal))return "ModelScope 下载失败，正在切换到 GitHub";
-        if(stage.StartsWith("切换到官方源下载 ",StringComparison.Ordinal))return "ModelScope 下载失败，正在切换到官方源";
+        if(stage.StartsWith("切换到GitHub下载 ",StringComparison.Ordinal))return "ModelScope 镜像不可用，正在切换到 GitHub";
+        if(stage.StartsWith("切换到官方源下载 ",StringComparison.Ordinal))return "ModelScope 镜像不可用，正在切换到官方源";
         foreach(string source in new[]{"ModelScope","GitHub","官方源"})
         {
             string prefix="从 "+source+" 下载 ";
