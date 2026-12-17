@@ -10,14 +10,24 @@ namespace LabelOnce.Core;
 
 public sealed record ComponentAsset(string Asset, string Sha256, long Size, long UnpackedSize, ComponentPart[]? Parts = null, string? ModelScopePath = null);
 public sealed record ComponentPart(string Asset, string Sha256, long Size, string? ModelScopePath = null);
-public sealed record ComponentManifest(int Schema, string Version, ComponentAsset Runtime, ComponentAsset? Weights, string? ModelScopeRepo = null, string? ModelScopeRevision = null);
+public sealed record RemoteModelFile(string Path, string Sha256, long Size, string ModelScopeRepo, string ModelScopeRevision, string ModelScopePath, string FallbackUrl);
+public sealed record ComponentManifest(int Schema, string Version, ComponentAsset Runtime, ComponentAsset? Weights, string? ModelScopeRepo = null, string? ModelScopeRevision = null, RemoteModelFile[]? ModelFiles = null);
 public sealed record ComponentProgress(string Stage, double Fraction, long ReceivedBytes = 0, long TotalBytes = 0, double BytesPerSecond = 0, TimeSpan? Remaining = null);
 
 /// <summary>Installs a release in isolation; a failed download never changes the active runtime.</summary>
 public sealed class AiComponentInstaller
 {
     public const string ReleaseRoot = "https://github.com/ZG0704666/Label-Once/releases/";
-    public const string DefaultModelScopeRepo = "ZG0704666/labelonce-ai";
+    // ModelScope payloads were compared byte-for-byte with the official upstream files before pinning these hashes.
+    public static IReadOnlyList<RemoteModelFile> DefaultModelFiles { get; } =
+    [
+        new("sam/sam2.1_t.pt", "7402E0D864FA82708A20FBD15BC84245C2F26DFF0EB43A4B5B93452DEB34BE69", 156008466,
+            "KyanChen/sam2.1-hiera-tiny", "master", "sam2.1_hiera_tiny.pt",
+            "https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_tiny.pt"),
+        new("models/yolo11n.pt", "0EBBC80D4A7680D14987A577CD21342B65ECFD94632BD9A8DA63AE6417644EE1", 5617644,
+            "yolo_master/YOLO11", "master", "yolo11n.pt",
+            "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt")
+    ];
     static readonly HttpClient DefaultHttp = new() { Timeout = TimeSpan.FromMinutes(60) };
     static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
     readonly string root;
@@ -58,16 +68,22 @@ public sealed class AiComponentInstaller
         {
             progress?.Report(new("读取组件清单", 0));
             var manifest = localManifest is null
-                ? await ReadRemoteManifestAsync(source, progress, cancellationToken)
+                ? await ReadRemoteManifestAsync(progress, cancellationToken)
                 : await ReadLocalManifestAsync(localManifest, cancellationToken);
             if (manifest.Schema != 1) throw new InvalidDataException("AI 组件清单版本不支持，请更新桌面端");
             SafeSegment(manifest.Version);
             if (manifest.Runtime is null) throw new InvalidDataException("清单缺少运行时");
             var assets = new List<ComponentAsset> { manifest.Runtime };
-            if (includeWeights) assets.Add(manifest.Weights ?? throw new InvalidDataException("此发布没有模型权重组件；可仅安装运行时并选择本地权重"));
+            IReadOnlyList<RemoteModelFile> modelFiles = [];
+            if (includeWeights)
+            {
+                if (localManifest is null) modelFiles = manifest.ModelFiles ?? DefaultModelFiles;
+                else assets.Add(manifest.Weights ?? throw new InvalidDataException("离线清单没有模型权重；可仅安装运行时并选择本地权重"));
+            }
+            foreach (var file in modelFiles) ValidateModelFile(file);
             foreach (var asset in assets) ValidateAsset(asset);
-            var totalBytes = assets.Sum(a => a.Size);
-            long missingDownloadBytes = localManifest is null ? MissingDownloadBytes(assets, manifest.Version) : 0;
+            var totalBytes = checked(assets.Sum(a => a.Size) + modelFiles.Sum(file => file.Size));
+            long missingDownloadBytes = localManifest is null ? checked(MissingDownloadBytes(assets, manifest.Version) + MissingModelDownloadBytes(modelFiles, manifest.Version)) : 0;
             var requiredSpace = checked(totalBytes + missingDownloadBytes + assets.Sum(a => a.UnpackedSize) + 512L * 1024 * 1024);
             var drive = new DriveInfo(Path.GetPathRoot(root)!);
             if (drive.AvailableFreeSpace < requiredSpace)
@@ -111,6 +127,21 @@ public sealed class AiComponentInstaller
                 archives.Add((asset, archive));
                 completed += asset.Size;
             }
+            foreach (var model in modelFiles)
+            {
+                string cache = CachePath(downloadRoot, model.Sha256);
+                cachedFiles.Add(cache);
+                var modelManifest = manifest with { ModelScopeRepo = model.ModelScopeRepo, ModelScopeRevision = model.ModelScopeRevision };
+                await DownloadVerifiedAsync(Path.GetFileName(model.Path), model.Size, model.Sha256, model.ModelScopePath, modelManifest,
+                    source, new Uri(model.FallbackUrl), cache, ReportDownload, cancellationToken);
+                string output = Path.GetFullPath(Path.Combine(payload, model.Path.Replace('/', Path.DirectorySeparatorChar)));
+                if (!output.StartsWith(payload + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("模型文件安装路径无效");
+                Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+                await using var input = File.OpenRead(cache);
+                await using var outputStream = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1024 * 1024, true);
+                await input.CopyToAsync(outputStream, 1024 * 1024, cancellationToken);
+                completed += model.Size;
+            }
             progress?.Report(new("校验组件", .75));
             for (int i = 0; i < archives.Count; i++)
             {
@@ -147,46 +178,33 @@ public sealed class AiComponentInstaller
         finally { if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); }
     }
 
-    async Task<ComponentManifest> ReadRemoteManifestAsync(string source, IProgress<ComponentProgress>? progress, CancellationToken token)
+    async Task<ComponentManifest> ReadRemoteManifestAsync(IProgress<ComponentProgress>? progress, CancellationToken token)
     {
-        bool preferModelScope = !source.Equals("GitHub", StringComparison.OrdinalIgnoreCase);
-        var sources = preferModelScope
-            ? new (string Name, Uri Uri)[]
-            {
-                ("ModelScope", ModelScopeAsset(DefaultModelScopeRepo, "master", "ai-runtime-manifest.json")),
-                ("GitHub", new Uri(ReleaseRoot + "latest/download/ai-runtime-manifest.json"))
-            }
-            : [("GitHub", new Uri(ReleaseRoot + "latest/download/ai-runtime-manifest.json"))];
-        Exception? lastError = null;
-        foreach (var item in sources)
+        progress?.Report(new("读取 GitHub 组件清单", 0));
+        try
         {
-            progress?.Report(new(item.Name == "GitHub" && preferModelScope ? "ModelScope 清单不可用，切换到 GitHub" : $"读取 {item.Name} 清单", 0));
-            try
+            var uri = new Uri(ReleaseRoot + "latest/download/ai-runtime-manifest.json");
+            using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token);
+            response.EnsureSuccessStatusCode();
+            if (response.Content.Headers.ContentLength is > 1024 * 1024) throw new InvalidDataException("AI 组件清单过大");
+            await using var stream = await response.Content.ReadAsStreamAsync(token);
+            using var output = new MemoryStream();
+            var buffer = new byte[16 * 1024];
+            int count;
+            while ((count = await stream.ReadAsync(buffer, token)) > 0)
             {
-                using var response = await http.GetAsync(item.Uri, HttpCompletionOption.ResponseHeadersRead, token);
-                response.EnsureSuccessStatusCode();
-                if (response.Content.Headers.ContentLength is > 1024 * 1024) throw new InvalidDataException("AI 组件清单过大");
-                await using var stream = await response.Content.ReadAsStreamAsync(token);
-                using var output = new MemoryStream();
-                var buffer = new byte[16 * 1024];
-                int count;
-                while ((count = await stream.ReadAsync(buffer, token)) > 0)
-                {
-                    if (output.Length + count > 1024 * 1024) throw new InvalidDataException("AI 组件清单过大");
-                    output.Write(buffer, 0, count);
-                }
-                return JsonSerializer.Deserialize<ComponentManifest>(output.ToArray(), JsonOptions)
-                    ?? throw new InvalidDataException("AI 组件清单为空");
+                if (output.Length + count > 1024 * 1024) throw new InvalidDataException("AI 组件清单过大");
+                output.Write(buffer, 0, count);
             }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-            catch (Exception exc) when (exc is HttpRequestException or IOException or JsonException or InvalidDataException)
-            {
-                lastError = exc;
-                if (item.Name == "GitHub" || !preferModelScope) break;
-            }
+            return JsonSerializer.Deserialize<ComponentManifest>(output.ToArray(), JsonOptions)
+                ?? throw new InvalidDataException("AI 组件清单为空");
         }
-        if (lastError is HttpRequestException httpError) throw httpError;
-        throw new IOException("无法读取 AI 组件清单，请检查网络或重试", lastError);
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (HttpRequestException) { throw; }
+        catch (Exception exc) when (exc is IOException or JsonException or InvalidDataException)
+        {
+            throw new IOException("无法读取 AI 组件清单，请检查网络或重试", exc);
+        }
     }
 
     static async Task<ComponentManifest> ReadLocalManifestAsync(string path, CancellationToken token)
@@ -216,6 +234,38 @@ public sealed class AiComponentInstaller
             }
         }
         return missing;
+    }
+
+    long MissingModelDownloadBytes(IEnumerable<RemoteModelFile> files, string version)
+    {
+        long missing = 0;
+        string folder = Path.Combine(root, ".downloads", version);
+        foreach (var file in files)
+        {
+            string cache = CachePath(folder, file.Sha256);
+            if (File.Exists(cache) && new FileInfo(cache).Length == file.Size) continue;
+            string partial = cache + ".partial";
+            long received = File.Exists(partial) ? new FileInfo(partial).Length : 0;
+            missing = checked(missing + (received <= file.Size ? file.Size - received : file.Size));
+        }
+        return missing;
+    }
+
+    static void ValidateModelFile(RemoteModelFile file)
+    {
+        string[] pathParts = file.Path?.Split('/') ?? [];
+        if (string.IsNullOrWhiteSpace(file.Path) || file.Path.StartsWith('/') || file.Path.Contains('\\') || file.Path.Contains(':') ||
+            pathParts.Length < 2 || pathParts.Any(part => part is "" or "." or "..") || !(file.Path.StartsWith("sam/", StringComparison.OrdinalIgnoreCase) || file.Path.StartsWith("models/", StringComparison.OrdinalIgnoreCase)) ||
+            !file.Path.EndsWith(".pt", StringComparison.OrdinalIgnoreCase) ||
+            file.Size <= 0 || file.Size > 30000000000 || file.Sha256 is null || file.Sha256.Length != 64 || !file.Sha256.All(Uri.IsHexDigit))
+            throw new InvalidDataException("模型文件清单无效");
+        foreach (string part in pathParts) SafeSegment(part);
+        SafeSegment(file.ModelScopeRevision);
+        SafeModelScopePath(file.ModelScopePath);
+        _ = ModelScopeAsset(file.ModelScopeRepo, file.ModelScopeRevision, file.ModelScopePath);
+        if (!Uri.TryCreate(file.FallbackUrl, UriKind.Absolute, out var fallback) || fallback.Scheme != Uri.UriSchemeHttps ||
+            fallback.Host is not ("dl.fbaipublicfiles.com" or "github.com"))
+            throw new InvalidDataException("模型备用来源无效");
     }
 
     static void ValidateAsset(ComponentAsset asset)
@@ -325,14 +375,15 @@ public sealed class AiComponentInstaller
         var sources = new List<(string Name, Uri Uri)>();
         if (preferredSource == "ModelScope" && modelScopePath is not null && manifest.ModelScopeRepo is not null)
             sources.Add(("ModelScope", ModelScopeAsset(manifest.ModelScopeRepo, manifest.ModelScopeRevision ?? "master", modelScopePath)));
+        string fallbackName = releaseUri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase) ? "GitHub" : "官方源";
         if (preferredSource == "ModelScope" && sources.Count == 0)
-            report("ModelScope 暂不可用，改用 GitHub", 0);
-        sources.Add(("GitHub", releaseUri));
+            report("ModelScope 暂不可用，改用" + fallbackName, 0);
+        sources.Add((fallbackName, releaseUri));
         Exception? lastError = null;
         foreach (var item in sources)
         {
-            if (item.Name == "GitHub" && preferredSource == "ModelScope")
-                report("切换到 GitHub 下载 " + name, 0);
+            if (item.Name == fallbackName && preferredSource == "ModelScope")
+                report("切换到" + fallbackName + "下载 " + name, 0);
             else
                 report("从 " + item.Name + " 下载 " + name, File.Exists(partial) ? new FileInfo(partial).Length : 0);
             for (int attempt = 1; attempt <= 3; attempt++)

@@ -155,7 +155,7 @@ public sealed class AiComponentInstallerTests : IDisposable
         var installer = new AiComponentInstaller(Installed, client, (_, _) => Task.CompletedTask);
         var progress = new RecordingProgress();
         await installer.InstallAsync(false, progress);
-        Assert.Contains("modelscope.cn/api/v1/models/", requested[0]);
+        Assert.Contains("github.com/ZG0704666/Label-Once/releases/latest/download/ai-runtime-manifest.json", requested[0]);
         Assert.EndsWith("download/v1.0.0/runtime.zip", requested[1]);
         Assert.Equal(2, requested.Count);
         Assert.NotNull(installer.ActiveBackend());
@@ -163,38 +163,98 @@ public sealed class AiComponentInstallerTests : IDisposable
     }
 
     [Fact]
-    public async Task ModelScopeManifestAndRuntimeWorkWithoutRequestingGitHub()
+    public async Task GitHubManifestAndModelScopeRuntimeWorkWithoutGitHubRuntimeRequest()
     {
         var runtime = Zip("runtime.zip", ("backend/backend.exe", "fake")) with { ModelScopePath = "releases/v1.0.0/runtime.zip" };
-        var manifest = Manifest(runtime, modelscopeRepo: AiComponentInstaller.DefaultModelScopeRepo);
-        int githubRequests = 0;
-        using var client = new HttpClient(new FakeHandler(request =>
-        {
-            if (request.RequestUri!.Host.Contains("modelscope", StringComparison.OrdinalIgnoreCase))
-            {
-                if (IsManifestRequest(request)) return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(File.ReadAllBytes(manifest)) };
-                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(File.ReadAllBytes(Path.Combine(Source, runtime.Asset))) };
-            }
-            githubRequests++;
-            return new HttpResponseMessage(HttpStatusCode.NotFound);
-        }));
-        var installer = new AiComponentInstaller(Installed, client, (_, _) => Task.CompletedTask);
-        await installer.InstallAsync(false);
-        Assert.Equal(0, githubRequests);
-        Assert.NotNull(installer.ActiveBackend());
-    }
-
-    [Fact]
-    public async Task GitHubManifestFallbackStillUsesModelScopeAssets()
-    {
-        var runtime = Zip("runtime.zip", ("backend/backend.exe", "fake")) with { ModelScopePath = "releases/v1.0.0/runtime.zip" };
-        var manifest = Manifest(runtime, modelscopeRepo: AiComponentInstaller.DefaultModelScopeRepo);
+        var manifest = Manifest(runtime, modelscopeRepo: "owner/runtime-mirror");
+        int githubRuntimeRequests = 0;
         int githubManifestRequests = 0;
         using var client = new HttpClient(new FakeHandler(request =>
         {
             if (IsManifestRequest(request))
             {
-                if (request.RequestUri!.Host.Contains("modelscope", StringComparison.OrdinalIgnoreCase)) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+                githubManifestRequests++;
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(File.ReadAllBytes(manifest)) };
+            }
+            if (request.RequestUri!.Host.Contains("modelscope", StringComparison.OrdinalIgnoreCase))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(File.ReadAllBytes(Path.Combine(Source, runtime.Asset))) };
+            githubRuntimeRequests++;
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }));
+        var installer = new AiComponentInstaller(Installed, client, (_, _) => Task.CompletedTask);
+        await installer.InstallAsync(false);
+        Assert.Equal(1, githubManifestRequests);
+        Assert.Equal(0, githubRuntimeRequests);
+        Assert.NotNull(installer.ActiveBackend());
+    }
+
+    [Fact]
+    public async Task DownloadsPinnedModelFilesFromTheirOwnModelScopeRepositories()
+    {
+        var runtime = Zip("runtime.zip", ("backend/backend.exe", "fake")) with { ModelScopePath = "releases/v1.0.0/runtime.zip" };
+        byte[] modelBytes = [1, 3, 3, 7, 9];
+        var model = new RemoteModelFile("sam/sam2_t.pt", Convert.ToHexString(SHA256.HashData(modelBytes)), modelBytes.Length,
+            "trusted/model-mirror", "abc123", "weights/sam2_t.pt", "https://github.com/example/model.pt");
+        var manifestPath = Path.Combine(Source, "ai-runtime-manifest.json");
+        File.WriteAllText(manifestPath, JsonSerializer.Serialize(new ComponentManifest(1, "v1.0.0", runtime, null,
+            null, null, [model])));
+        var requested = new List<string>();
+        using var client = new HttpClient(new FakeHandler(request =>
+        {
+            string url = request.RequestUri!.AbsoluteUri;
+            requested.Add(url);
+            byte[] data = url.Contains("ai-runtime-manifest.json", StringComparison.Ordinal)
+                ? File.ReadAllBytes(manifestPath)
+                : url.Contains("runtime.zip", StringComparison.Ordinal)
+                    ? File.ReadAllBytes(Path.Combine(Source, runtime.Asset))
+                    : modelBytes;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(data) };
+        }));
+        var installer = new AiComponentInstaller(Installed, client, (_, _) => Task.CompletedTask);
+        string installed = await installer.InstallAsync(true);
+        Assert.Contains(requested, url => url.Contains("trusted/model-mirror", StringComparison.Ordinal) && url.Contains("weights%2Fsam2_t.pt", StringComparison.Ordinal));
+        Assert.Equal(modelBytes, File.ReadAllBytes(Path.Combine(installed, "sam", "sam2_t.pt")));
+    }
+
+    [Fact]
+    public async Task ModelHashMismatchFallsBackToOfficialFile()
+    {
+        var runtime = Zip("runtime.zip", ("backend/backend.exe", "fake")) with { ModelScopePath = "releases/v1.0.0/runtime.zip" };
+        byte[] modelBytes = [9, 8, 7, 6];
+        var model = new RemoteModelFile("models/yolo11n.pt", Convert.ToHexString(SHA256.HashData(modelBytes)), modelBytes.Length,
+            "trusted/yolo-mirror", "master", "yolo11n.pt", "https://github.com/ultralytics/assets/releases/download/v1/yolo11n.pt");
+        var manifestPath = Path.Combine(Source, "ai-runtime-manifest.json");
+        File.WriteAllText(manifestPath, JsonSerializer.Serialize(new ComponentManifest(1, "v1.0.0", runtime, null,
+            null, null, [model])));
+        var sources = new List<string>();
+        using var client = new HttpClient(new FakeHandler(request =>
+        {
+            string url = request.RequestUri!.AbsoluteUri;
+            sources.Add(url);
+            if (url.Contains("ai-runtime-manifest.json", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(File.ReadAllBytes(manifestPath)) };
+            if (url.Contains("runtime.zip", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(File.ReadAllBytes(Path.Combine(Source, runtime.Asset))) };
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new ByteArrayContent(url.Contains("modelscope.cn", StringComparison.Ordinal) ? [0, 0, 0] : modelBytes) };
+        }));
+        var installer = new AiComponentInstaller(Installed, client, (_, _) => Task.CompletedTask);
+        string installed = await installer.InstallAsync(true);
+        Assert.Contains(sources, url => url.Contains("modelscope.cn", StringComparison.Ordinal) && url.Contains("trusted/yolo-mirror", StringComparison.Ordinal));
+        Assert.Contains(sources, url => url.StartsWith("https://github.com/ultralytics/assets/", StringComparison.Ordinal));
+        Assert.Equal(modelBytes, File.ReadAllBytes(Path.Combine(installed, "models", "yolo11n.pt")));
+    }
+
+    [Fact]
+    public async Task GitHubManifestStillUsesModelScopeRuntimeAssets()
+    {
+        var runtime = Zip("runtime.zip", ("backend/backend.exe", "fake")) with { ModelScopePath = "releases/v1.0.0/runtime.zip" };
+        var manifest = Manifest(runtime, modelscopeRepo: "owner/runtime-mirror");
+        int githubManifestRequests = 0;
+        using var client = new HttpClient(new FakeHandler(request =>
+        {
+            if (IsManifestRequest(request))
+            {
                 githubManifestRequests++;
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(File.ReadAllBytes(manifest)) };
             }
