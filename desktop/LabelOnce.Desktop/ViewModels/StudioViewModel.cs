@@ -21,10 +21,14 @@ public partial class StudioViewModel : ObservableObject, IDisposable
     [ObservableProperty] bool aiInstalling;
     [ObservableProperty] double aiInstallProgress;
     [ObservableProperty] string aiInstallPercentText="";
-    [ObservableProperty] string aiInstallStatusText="选择来源后开始下载";
+    [ObservableProperty] string aiInstallStatusText="尚未安装 AI 组件";
     [ObservableProperty] string aiDownloadSource="ModelScope";
     [ObservableProperty] string aiComponentsDirectory=AiComponentInstaller.DefaultRoot;
+    public string AiDownloadSourceHint => AiDownloadSource=="GitHub"
+        ? "优先使用 GitHub Release；模型权重使用对应官方源。"
+        : "优先使用 ModelScope。运行时需由版本清单提供镜像；没有镜像时会提示并回退 GitHub。";
     public string[] AiDownloadSources { get; }=["ModelScope","GitHub"];
+    partial void OnAiDownloadSourceChanged(string value)=>OnPropertyChanged(nameof(AiDownloadSourceHint));
     public IRelayCommand CancelAiInstallCommand { get; }
     void RefreshAiStatus()=>AiStatus=bridge.SupportsAi?"AI 运行时已启用":"轻量模式 · SAM、训练与评测需安装 AI 组件";
     void OpenSettings(){settingsReturnPage=Page;Go(PageSettings);}
@@ -891,7 +895,7 @@ public partial class StudioViewModel : ObservableObject, IDisposable
         AiInstallPercentText="0%";AiInstallStatusText="读取组件清单";
         try
         {
-            var progress=new Progress<ComponentProgress>(p=>{AiInstallStatusText=p.Stage;AiInstallProgress=p.Fraction;AiInstallPercentText=AiProgressDetail(p);});
+            var progress=new Progress<ComponentProgress>(p=>{AiInstallStatusText=AiProgressTitle(p.Stage);AiInstallProgress=p.Fraction;AiInstallPercentText=AiProgressDetail(p);});
             string installed=await new AiComponentInstaller(AiComponentsDirectory).InstallAsync(includeWeights.Value,progress,cancellation.Token,manifest,AiDownloadSource);
             if(!await Save()){AiStatus="组件已安装；当前编辑保存失败，保存后重启后端启用";return;}
             bridge.Dispose();bridge.BackendOverride=Path.Combine(installed,"backend","backend.exe");bridge.Start();
@@ -914,6 +918,32 @@ public partial class StudioViewModel : ObservableObject, IDisposable
         }
         catch(Exception exc){AiStatus="安装失败，请重试";Status=AiStatus;AiInstallPercentText="";AppendLog(exc.ToString());}
         finally{AiInstallStatusText=AiStatus;RefreshAiStatus();AiInstalling=false;aiInstallCancellation=null;}
+    }
+    static string AiProgressTitle(string stage)
+    {
+        const string missingMirror="ModelScope 暂不可用，改用";
+        if(stage.StartsWith(missingMirror,StringComparison.Ordinal))return "当前版本未配置 ModelScope 镜像，正在切换到 "+stage[missingMirror.Length..];
+        if(stage.StartsWith("切换到GitHub下载 ",StringComparison.Ordinal))return "ModelScope 下载失败，正在切换到 GitHub";
+        if(stage.StartsWith("切换到官方源下载 ",StringComparison.Ordinal))return "ModelScope 下载失败，正在切换到官方源";
+        foreach(string source in new[]{"ModelScope","GitHub","官方源"})
+        {
+            string prefix="从 "+source+" 下载 ";
+            if(stage.StartsWith(prefix,StringComparison.Ordinal))return $"正在从 {source} 下载 {AiAssetTitle(stage[prefix.Length..])}";
+        }
+        if(stage.StartsWith("读取 GitHub 组件清单",StringComparison.Ordinal))return "正在读取组件信息 · GitHub Release";
+        if(stage.StartsWith("读取组件清单",StringComparison.Ordinal))return "正在读取组件信息";
+        if(stage.StartsWith("校验组件",StringComparison.Ordinal))return "正在校验下载文件";
+        if(stage.StartsWith("校验 ",StringComparison.Ordinal))return "正在校验 "+AiAssetTitle(stage[3..]);
+        if(stage.StartsWith("解压 ",StringComparison.Ordinal))return "正在安装 "+AiAssetTitle(stage[3..]);
+        if(stage.StartsWith("检查 AI 后端",StringComparison.Ordinal))return "正在检查 AI 组件";
+        return stage;
+    }
+    static string AiAssetTitle(string asset)
+    {
+        if(asset.Contains("runtime",StringComparison.OrdinalIgnoreCase))return "AI 运行时";
+        if(asset.Contains("sam",StringComparison.OrdinalIgnoreCase))return "SAM 模型";
+        if(asset.Contains("yolo",StringComparison.OrdinalIgnoreCase))return "YOLO 模型";
+        return "AI 组件";
     }
     static string AiProgressDetail(ComponentProgress progress)
     {
