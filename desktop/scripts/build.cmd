@@ -1,5 +1,6 @@
 @echo off
 setlocal
+chcp 65001 >nul
 pushd "%~dp0..\.."
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0build.ps1" -NoPause %*
 set "build_exit=%ERRORLEVEL%"

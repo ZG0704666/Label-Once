@@ -35,6 +35,33 @@ internal static class Program
                 for(int i=0;vm.Status.StartsWith("正在连接")&&i<100;i++)await Task.Delay(100);
                 await vm.OpenProject(args[1]);
                 var canvas=(AnnotationCanvas)window.FindName("Canvas");
+                if(args.Contains("--workflow-smoke"))
+                {
+                    await vm.RunAction("home");
+                    await vm.RunAction("settings");
+                    if(vm.Page!=StudioViewModel.PageSettings)throw new Exception("设置入口失败");
+                    if(!vm.AiDownloadSources.Contains("ModelScope")||!vm.AiDownloadSources.Contains("GitHub"))throw new Exception("下载源选择缺失");
+                    var advanced=window.FindName("AiAdvancedSettings") as Expander;
+                    if(advanced is null||advanced.IsExpanded)throw new Exception("高级参数未默认折叠");
+                    await vm.RunAction("settings-back");
+                    if(vm.Page!=StudioViewModel.PageHome)throw new Exception("设置未返回原页面");
+                    await vm.RunAction("library");await vm.RunAction("settings");await vm.RunAction("settings-back");
+                    if(vm.Page!=StudioViewModel.PageLibrary)throw new Exception("素材库设置返回失败");
+                    foreach(var width in new[]{1000d,1366d})
+                    {
+                        window.WindowState=WindowState.Normal;window.Width=width;window.Height=800;
+                        vm.Go(StudioViewModel.PageHome);await Task.Delay(150);window.UpdateLayout();
+                        var image=new RenderTargetBitmap((int)window.ActualWidth,(int)window.ActualHeight,96,96,PixelFormats.Pbgra32);image.Render(window);
+                        var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));
+                        using var output=File.Create(Path.Combine(root,$"workflow-home-{width}.png"));encoder.Save(output);
+                    }
+                    vm.Go(StudioViewModel.PageSettings);await Task.Delay(150);window.UpdateLayout();
+                    var settingsImage=new RenderTargetBitmap((int)window.ActualWidth,(int)window.ActualHeight,96,96,PixelFormats.Pbgra32);settingsImage.Render(window);
+                    var settingsEncoder=new PngBitmapEncoder();settingsEncoder.Frames.Add(BitmapFrame.Create(settingsImage));
+                    using(var output=File.Create(Path.Combine(root,"workflow-settings.png")))settingsEncoder.Save(output);
+                    File.WriteAllText(Path.Combine(root,"workflow-smoke.json"),JsonSerializer.Serialize(new{pass=true,scope="home and library settings return, download sources, collapsed advanced controls, home layout screenshots"}));
+                    Console.WriteLine("PASS: beginner workflow and AI settings");vm.Dispose();app.Shutdown(0);return;
+                }
                 if(args.Contains("--review-navigation"))
                 {
                     await vm.RunAction("annotation");

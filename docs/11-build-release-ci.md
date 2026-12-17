@@ -32,12 +32,33 @@
 4. 生成文件清单并统计最终目录字节数，默认不得超过十进制 5,000,000,000 字节；
 5. 全部成功后才切换成品目录，构建日志保存在 logs/build/。
 
-如通过双击启动构建，请使用 desktop/scripts/build.cmd；失败时窗口会停留并提示查看 logs/build/。PowerShell 自动化继续直接调用 build.ps1。
+如通过双击启动构建，请使用 desktop/scripts/build.cmd；成功和失败后均等待按键，并保留原始退出码。直接运行 build.ps1 时默认等待 Enter；自动化使用 -NoPause。build.ps1 保存为 UTF-8 BOM，兼容 Windows PowerShell 5.1；不要移除 BOM。日志位于 logs/build/。
 产物入口：`Release/TrainStudio-WPF/LabelOnce.exe`。
 
 可用 -SkipBackend 跳过后端打包（要求已有后端的 profile 与当前配置一致）。-IncludeAiRuntime -Version vX.Y.Z 构建独立 AI 后端到 dist/backend-ai，并在 dist/ai-components 生成可选 Release 资产，不进入轻量主包。资产包括运行时分片 ZIP、可选权重 ZIP、SHA-256 清单与 ai-runtime-manifest.json；上传到同标签 GitHub Release 后供桌面端下载。
 
 > 分发时复制整个 Release/TrainStudio-WPF/，保留 backend/ 与运行库；不要只复制 EXE。轻量主包支持离线手工标注；SAM、训练与评测可在设置页按需安装 AI 运行时与权重。
+
+### 2.1 AI 下载源：方案 C（已确认）
+
+主安装包/下载包限制为十进制 5 GB；CUDA 运行时与模型权重按需下载。YOLO11n 和 SAM2.1 Tiny 使用逐文件来源与固定 SHA-256：国内默认 ModelScope，失败时分别回退到 Ultralytics GitHub Release 与 Meta 官方文件。用户选择 GitHub 时直接走对应上游文件。镜像传输不作为信任依据，文件必须匹配清单中的大小和 SHA-256。
+
+截至 2026-12-17，已匿名下载并逐字节校验的模型来源如下：
+
+| 安装路径 | 国内优先源 | 官方回退源 | 大小 / SHA-256 |
+| --- | --- | --- | --- |
+| `sam/sam2.1_t.pt` | [ModelScope KyanChen/sam2.1-hiera-tiny](https://www.modelscope.cn/models/KyanChen/sam2.1-hiera-tiny) | [Meta SAM 2.1 Tiny](https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_tiny.pt) | 156,008,466 B / `7402E0D864FA82708A20FBD15BC84245C2F26DFF0EB43A4B5B93452DEB34BE69` |
+| `models/yolo11n.pt` | [ModelScope yolo_master/YOLO11](https://www.modelscope.cn/models/yolo_master/YOLO11) | [Ultralytics YOLO11n v8.3.0](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt) | 5,617,644 B / `0EBBC80D4A7680D14987A577CD21342B65ECFD94632BD9A8DA63AE6417644EE1` |
+
+SAM2.1 Tiny 的 ModelScope 文件 SHA-256 与 Meta 官方文件相同；YOLO11n 的 ModelScope 文件与 Ultralytics 官方 v8.3.0 文件相同。SAM2.1 权重按 `sam2.1_t.pt` 命名安装，使 Ultralytics 选择 SAM2.1 配置。模型许可分别遵循 [SAM 2 Apache-2.0](https://github.com/facebookresearch/sam2/blob/main/LICENSE) 与 [Ultralytics AGPL-3.0](https://github.com/ultralytics/ultralytics/blob/main/LICENSE)。
+
+自定义 CUDA 推理/训练运行时不是公开模型权重，仍需由 Label Once 对应版本的 GitHub Release 提供。运行时清单从 GitHub Release 读取；只有清单显式配置了 ModelScope 路径时，运行时下载才会先尝试镜像。若该版本 Release 尚未发布，AI 运行时暂不可下载，模型镜像不能替代运行时。YOLO/SAM 权重无需由 Label Once 重新打包或上传。
+
+离线安装仍接受 `ai-runtime-manifest.json`、运行时 ZIP 分片和可选权重 ZIP。离线包中的文件在解压前校验 SHA-256；更新线上下载清单时，同一版本资产不可覆盖，模型文件内容变化时须更新固定校验值。
+
+下载器最多并发两个发布分片，每个源最多尝试三次，遇到 401/403/404 不重复等待；60 秒无数据触发重试。支持 HTTP Range 续传，服务器忽略 Range 时安全从头下载。以版本和 SHA-256 标识缓存，失败/取消后保留有效文件；重新安装时校验后复用。源站切换仍按相同清单校验，安装成功后才删除所用缓存。用户可在设置中指定 AI 组件目录；空间预检按目标磁盘、缓存缺口、暂存包与解压空间估算。原 AI 运行时在新后端自检成功前保持可用。
+
+下载进度占总流程的 75%，校验占 5%，解压占 14%，自检和启用占 6%；显示来源、总字节数、速度及预计剩余时间。速度受网络影响，不能承诺固定提速倍数。
 
 ---
 

@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import zipfile
 from pathlib import Path
@@ -54,7 +55,7 @@ def descriptor(path, unpacked, split_threshold=None):
     return result
 
 
-def package(runtime, destination, version, weights=()):
+def package(runtime, destination, version, weights=(), modelscope_repo=None, modelscope_revision='master'):
     if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?', version):
         raise ValueError('版本必须为 vX.Y.Z（可带预发布后缀），并与 GitHub Release 标签一致')
     runtime, destination = Path(runtime).resolve(), Path(destination).resolve()
@@ -67,6 +68,24 @@ def package(runtime, destination, version, weights=()):
     destination.mkdir(parents=True, exist_ok=True)
     runtime_asset = archive(runtime, destination/'ai-runtime-win-x64.zip', 'backend')
     manifest = dict(schema=1, version=version, runtime=runtime_asset, weights=None)
+    if modelscope_repo:
+        repo_parts = modelscope_repo.split('/')
+        if len(repo_parts) != 2 or any(part in ('.', '..') or not re.fullmatch(r'[A-Za-z0-9_.-]+', part) for part in repo_parts):
+            raise ValueError('ModelScope 仓库格式必须为 owner/name')
+        if not re.fullmatch(r'[A-Za-z0-9_.-]+', modelscope_revision):
+            raise ValueError('ModelScope revision 只能包含字母、数字、点、下划线和连字符')
+        manifest['modelScopeRepo'] = modelscope_repo
+        manifest['modelScopeRevision'] = modelscope_revision
+
+        def add_modelscope_paths(asset):
+            if asset is None:
+                return
+            root = f'releases/{version}'
+            asset['modelScopePath'] = f'{root}/{asset["asset"]}'
+            for part in asset.get('parts', []):
+                part['modelScopePath'] = f'{root}/{part["asset"]}'
+
+        add_modelscope_paths(runtime_asset)
     files = [(Path(folder).name, file) for folder in weights for file in sorted(Path(folder).glob('*.pt'))]
     if files:
         target = destination/'ai-weights.zip'
@@ -76,6 +95,8 @@ def package(runtime, destination, version, weights=()):
                     raise ValueError('权重目录名称必须为 sam 或 models')
                 output.write(file, (Path(name)/file.name).as_posix())
         manifest['weights'] = descriptor(target, sum(f.stat().st_size for _, f in files))
+        if modelscope_repo:
+            add_modelscope_paths(manifest['weights'])
     (destination/'ai-runtime-manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
     checksums = []
     for asset in (runtime_asset, manifest['weights']):
@@ -94,8 +115,11 @@ def main():
     parser.add_argument('--output', type=Path, default=Path('dist/ai-components'))
     parser.add_argument('--version', required=True)
     parser.add_argument('--weights', type=Path, nargs='*', default=[Path('sam'), Path('models')])
+    parser.add_argument('--modelscope-repo', default=None)
+    parser.add_argument('--modelscope-revision', default='master')
     args = parser.parse_args()
-    print(json.dumps(package(args.runtime, args.output, args.version, args.weights), ensure_ascii=False, indent=2))
+    repo = args.modelscope_repo or os.environ.get('LABELONCE_MODELSCOPE_REPO')
+    print(json.dumps(package(args.runtime, args.output, args.version, args.weights, repo, args.modelscope_revision), ensure_ascii=False, indent=2))
 
 
 if __name__ == '__main__':
