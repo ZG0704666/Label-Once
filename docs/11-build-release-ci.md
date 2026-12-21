@@ -43,7 +43,7 @@
 
 主安装包/下载包限制为十进制 5 GB；CUDA 运行时与模型权重按需下载。YOLO11n 和 SAM2.1 Tiny 使用逐文件来源与固定 SHA-256：国内默认 ModelScope，失败时分别回退到 Ultralytics GitHub Release 与 Meta 官方文件。用户选择 GitHub 时直接走对应上游文件。镜像传输不作为信任依据，文件必须匹配清单中的大小和 SHA-256。
 
-截至 2026-12-17，已匿名下载并逐字节校验的模型来源如下：
+模型来源与哈希清单如下：
 
 | 安装路径 | 国内优先源 | 官方回退源 | 大小 / SHA-256 |
 | --- | --- | --- | --- |
@@ -54,13 +54,15 @@ SAM2.1 Tiny 的 ModelScope 文件 SHA-256 与 Meta 官方文件相同；YOLO11n 
 
 自定义 CUDA 推理/训练运行时不是公开模型权重，没有可替代它的第三方上游包。运行时清单从 GitHub Release 读取；只有清单配置了 ModelScope 仓库、运行时路径，并且对应文件已上传到该仓库时，下载器才会先尝试镜像。镜像缺失、不可用或校验失败时会回退到该版本 GitHub Release。仅在清单里生成 modelScopePath 不代表镜像资产已发布。
 
-截至 2026-12-17，GitHub 最新发布 v1.0.0 的运行时清单未配置 modelScopeRepo 或运行时分片路径，因此运行时会从 GitHub 下载；SAM/YOLO 权重仍默认从各自的 ModelScope 仓库下载。工作区 v1.0.1 清单包含镜像路径，但必须先上传清单列出的全部文件，再运行 python scripts/checks/check_ai_mirror.py --assets dist/ai-components --remote 完整验证，才能让运行时实际走 ModelScope。
+最近一次发布核查显示，GitHub Release v1.0.0 的运行时清单未配置 `modelScopeRepo` 或运行时分片路径，因此运行时会从 GitHub 下载；SAM/YOLO 权重仍默认从各自的 ModelScope 仓库下载。工作区打包配置可生成镜像路径，但必须先上传清单列出的全部文件，再运行 `python scripts/checks/check_ai_mirror.py --assets dist/ai-components --remote` 完整验证，才能让运行时实际走 ModelScope。
 
 离线安装仍接受 `ai-runtime-manifest.json`、运行时 ZIP 分片和可选权重 ZIP。离线包中的文件在解压前校验 SHA-256；更新线上下载清单时，同一版本资产不可覆盖，模型文件内容变化时须更新固定校验值。
 
 下载器最多并发两个发布分片，每个源最多尝试三次，遇到 401/403/404 不重复等待；60 秒无数据触发重试。支持 HTTP Range 续传，服务器忽略 Range 时安全从头下载。以版本和 SHA-256 标识缓存，失败/取消后保留有效文件；重新安装时校验后复用。源站切换仍按相同清单校验，安装成功后才删除所用缓存。用户可在设置中指定 AI 组件目录；空间预检按目标磁盘、缓存缺口、暂存包与解压空间估算。原 AI 运行时在新后端自检成功前保持可用。
 
 下载进度占总流程的 75%，校验占 5%，解压占 14%，自检和启用占 6%；显示来源、总字节数、速度及预计剩余时间。速度受网络影响，不能承诺固定提速倍数。
+
+桌面端会以轻量项目摘要打开项目，再通过 JSONL v1 的 `images.list` 分页读取素材状态；不传 `include_images=false` 的旧客户端仍可使用原有完整快照响应。
 
 ---
 

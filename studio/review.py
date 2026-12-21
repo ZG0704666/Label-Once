@@ -73,8 +73,23 @@ class ReviewStore:
                                                 reviewed_at=datetime.now().isoformat(timespec='seconds'))
         self.write(records)
 
-    def sweep(self, names):
-        """批量审队列：安全样本自动确认，其余返回待人工确认列表（不做任何改动）。
+    def unconfirm(self, names):
+        """Return selected confirmed samples to the pending queue without changing labels."""
+        records = self.records()
+        changed = []
+        for name in names:
+            entry = records.get(name)
+            if entry and entry.get('status') == 'confirmed':
+                entry['status'] = 'pending'
+                entry.pop('reviewer', None)
+                entry.pop('reviewed_at', None)
+                changed.append(name)
+        if changed:
+            self.write(records)
+        return changed
+
+    def sweep(self, names, apply=True):
+        """批量审队列：预览安全样本，按需将显式空标签确认为负样本。
 
         规则（与“完成并扫过”一致）：
         - 明确写入的空标签且从未确认 → 自动确认为负样本；缺标签需人工处理；
@@ -112,7 +127,7 @@ class ReviewStore:
                 confirmed.append(name)
                 continue
             reviewing.append({'name': name, 'reason': 'stale' if entry.get('status') == 'confirmed' else 'unreviewed'})
-        if confirmed:
+        if apply and confirmed:
             self.confirm(confirmed)
         return dict(confirmed=confirmed, reviewing=reviewing)
 

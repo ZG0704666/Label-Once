@@ -122,8 +122,9 @@ Ultralytics 等库可能在导入/推理时给 logger 挂 `StreamHandler(sys.std
 
 | 方法 | 说明 |
 | --- | --- |
-| `project.open` | 打开/创建项目，校验文件名唯一，更新最近项目，返回快照 |
-| `project.snapshot` | 返回当前项目完整快照 |
+| `project.open` | 打开/创建项目，校验文件名唯一，更新最近项目，返回快照；`include_images=false` 返回轻量摘要 |
+| `project.snapshot` | 默认返回完整快照；`include_images=false` 跳过图片状态与标签统计，供桌面端分页加载 |
+| `images.list` | 按 `offset`/`limit` 返回素材页、总数、状态和来源元数据；`limit` 范围为 1–1000 |
 | `workspace.save` | 保存 UI 工作区状态 |
 
 项目快照包含：项目路径、类别、统计、图片列表及复核状态/批次/元数据、数据集版本与激活版本、发布门禁状态、模型/SAM 路径、工作区、实验记录。
@@ -132,7 +133,7 @@ Ultralytics 等库可能在导入/推理时给 logger 挂 `StreamHandler(sys.std
 
 | 方法 | 说明 |
 | --- | --- |
-| `images.import` | 导入文件/目录，返回名称、重复/失败报告与快照 |
+| `images.import` | 导入文件/目录，返回名称、重复/失败报告与快照；可用 `include_images=false` 返回轻量快照 |
 | `images.transfer` | 复制或移动图片到另一个项目 |
 | `images.rename` | 预览或执行批量重命名（图片与 sidecar 成对） |
 | `images.trash` | 移到项目 `.trash/`，可恢复 |
@@ -147,6 +148,8 @@ Ultralytics 等库可能在导入/推理时给 logger 挂 `StreamHandler(sys.std
 | `annotation.simplify` | 对 `raw_polygons` 做轮廓简化 |
 | `review.pending` | 批量检查缺标签/空标签/未知类别 |
 | `review.sweep` | 批量审队列：自动确认空标注为负样本等安全样本，返回 `confirmed`/`reviewing`（原因含 `unreviewed`/`stale`/`unknown_class`/`invalid_label`） |
+| `review.sweep.preview` | 只预览批量确认结果，不写入复核状态 |
+| `review.unconfirm` | 将指定已确认样本退回复核队列，保留标签内容 |
 | `review.confirm` | 确认复核（校验图片、标签、类别、哈希） |
 | `review.reject` | 拒绝复核并记录原因 |
 

@@ -90,7 +90,7 @@ class StudioService:
             task['dataset_version'] = original.get('dataset_version')
         return task
 
-    def snapshot(self):
+    def snapshot(self, include_images=True):
         from .review import ReviewStore
         from .dataset import DatasetStore
         p = self.project
@@ -104,9 +104,11 @@ class StudioService:
         gate['stale'] = bool(gate and (
             gate.get('dataset_version', '') != (dataset.active() or '') or gate_stat is None or
             gate.get('model_size') != gate_stat.st_size or gate.get('model_mtime_ns') != gate_stat.st_mtime_ns))
-        return dict(project=str(p.root), classes=p.labels.classes, stats=p.stats(),
+        paths = p.image_paths()
+        return dict(project=str(p.root), classes=p.labels.classes,
+            stats=p.stats() if include_images else dict(total=len(paths)),
             images=[dict(name=i.name, path=str(i), status=review.status(i.name, records),
-                         batch=records.get(i.name, {}).get('batch'), metadata=records.get(i.name, {})) for i in p.image_paths()],
+                         batch=records.get(i.name, {}).get('batch'), metadata=records.get(i.name, {})) for i in paths] if include_images else [],
             versions=dataset.list_versions(), active_version=dataset.active(), release_gate=gate,
             models=sorted(set(model_paths()+[str(x) for x in p.models.glob('*.pt')])),
             sam_models=model_paths(True), workspace=read_json(p.config/'workspace.json', {}),
@@ -118,9 +120,9 @@ class StudioService:
     # _rpc_<method with dots as _>.
     _GLOBAL_METHODS = ('hello', 'settings.save', 'project.open', 'task.cancel', 'task.status')
     _PROJECT_METHODS = (
-        'project.snapshot', 'workspace.save', 'images.import', 'images.transfer', 'images.rename', 'images.trash',
+        'project.snapshot', 'images.list', 'workspace.save', 'images.import', 'images.transfer', 'images.rename', 'images.trash',
         'sam.segment', 'sam.release', 'annotation.simplify', 'annotation.load', 'annotation.save',
-        'annotation.draft.save', 'review.sweep',
+        'annotation.draft.save', 'review.sweep', 'review.sweep.preview', 'review.unconfirm',
         'review.pending', 'review.reject', 'review.confirm', 'classes.ensure', 'classes.save',
         'dataset.activate', 'dataset.merge.preview', 'dataset.sources', 'dataset.merge.external_versions',
         'preset.get', 'preset.save', 'video.draft.save', 'video.draft.load', 'video.open', 'video.frame',
@@ -138,7 +140,7 @@ class StudioService:
     # -- global operations (no open project required) --------------------
 
     def _rpc_hello(self, params):
-        return dict(protocol=1, capabilities=['review.batch', 'review.pending', 'review.reject', 'progress.frame_counts'],
+        return dict(protocol=1, capabilities=['review.batch', 'review.pending', 'review.reject', 'review.preview', 'images.paging', 'progress.frame_counts'],
                     settings=settings(), preferences=read_json(CONFIG_ROOT/'wpf.json', {}),
                     models=model_paths(), sam_models=model_paths(True), advanced=ADVANCED, augments=AUGMENTS)
 
@@ -161,7 +163,7 @@ class StudioService:
         cfg = settings()
         cfg['recent'] = [str(p.root)]+[r for r in cfg.get('recent', []) if r != str(p.root) and Path(r).exists()][:9]
         save_settings(cfg)
-        return self.snapshot()
+        return self.snapshot(include_images=params.get('include_images', True))
 
     def _rpc_task_cancel(self, params):
         return self.tasks.cancel(params.get('force', False))
@@ -172,7 +174,23 @@ class StudioService:
     # -- project-scoped operations ----------------------------------------
 
     def _rpc_project_snapshot(self, params, p):
-        return self.snapshot()
+        return self.snapshot(include_images=params.get('include_images', True))
+
+    def _rpc_images_list(self, params, p):
+        from .review import ReviewStore
+        offset = params.get('offset', 0)
+        limit = params.get('limit', 200)
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise ValueError('offset 必须是非负整数')
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError('limit 必须在 1 到 1000 之间')
+        paths = p.image_paths()
+        review = ReviewStore(p)
+        records = review.records()
+        page = paths[offset:offset + limit]
+        return dict(offset=offset, limit=limit, total=len(paths),
+                    images=[dict(name=i.name, path=str(i), status=review.status(i.name, records),
+                                 batch=records.get(i.name, {}).get('batch'), metadata=records.get(i.name, {})) for i in page])
 
     def _rpc_workspace_save(self, params, p):
         self.require(params, True)
@@ -188,7 +206,7 @@ class StudioService:
             paths.extend(sorted(str(x) for x in source.rglob('*') if x.is_file() and x.suffix.lower() in IMAGE_EXTENSIONS) if source.is_dir() else [value])
         report = dict(duplicates=0, failures=[])
         names = import_images(p, paths, report)
-        return dict(names=names, report=report, snapshot=self.snapshot())
+        return dict(names=names, report=report, snapshot=self.snapshot(include_images=params.get('include_images', True)))
 
     def _rpc_images_transfer(self, params, p):
         self.require(params, True)
@@ -321,6 +339,27 @@ class StudioService:
             self.image(name)
         result = ReviewStore(p).sweep(names)
         return dict(confirmed=result['confirmed'], reviewing=result['reviewing'])
+
+    def _rpc_review_sweep_preview(self, params, p):
+        self.require(params, True)
+        from .review import ReviewStore
+        names = params.get('names')
+        if not isinstance(names, list) or any(not isinstance(name, str) for name in names):
+            raise ValueError('names 必须是图片名称列表')
+        for name in names:
+            self.image(name)
+        result = ReviewStore(p).sweep(names, apply=False)
+        return dict(confirmed=result['confirmed'], reviewing=result['reviewing'])
+
+    def _rpc_review_unconfirm(self, params, p):
+        self.require(params, True)
+        from .review import ReviewStore
+        names = params.get('names')
+        if not isinstance(names, list) or any(not isinstance(name, str) for name in names):
+            raise ValueError('names 必须是图片名称列表')
+        for name in names:
+            self.image(name)
+        return dict(unconfirmed=ReviewStore(p).unconfirm(names))
 
     def _rpc_review_pending(self, params, p):
         self.require(params, True)
