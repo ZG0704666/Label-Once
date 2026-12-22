@@ -24,7 +24,7 @@ public sealed class AiComponentInstaller
         new("sam/sam2.1_t.pt", "7402E0D864FA82708A20FBD15BC84245C2F26DFF0EB43A4B5B93452DEB34BE69", 156008466,
             "KyanChen/sam2.1-hiera-tiny", "master", "sam2.1_hiera_tiny.pt",
             "https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_tiny.pt"),
-        new("models/yolo11n.pt", "0EBBC80D4A7680D14987A577CD21342B65ECFD94632BD9A8DA63AE6417644EE1", 5617644,
+        new("models/yolo11n.pt", "0EBBC80D4A7680D14987A577CD21342B65ECFD94632BD9A8DA63AE6417644EE1", 5613764,
             "yolo_master/YOLO11", "master", "yolo11n.pt",
             "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt")
     ];

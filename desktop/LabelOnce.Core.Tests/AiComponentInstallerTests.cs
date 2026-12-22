@@ -163,6 +163,22 @@ public sealed class AiComponentInstallerTests : IDisposable
     }
 
     [Fact]
+    public void ModelScopeDefaultsMatchVerifiedRemoteFiles()
+    {
+        var sam = Assert.Single(AiComponentInstaller.DefaultModelFiles, file => file.Path == "sam/sam2.1_t.pt");
+        Assert.Equal(156008466, sam.Size);
+        Assert.Equal("7402E0D864FA82708A20FBD15BC84245C2F26DFF0EB43A4B5B93452DEB34BE69", sam.Sha256);
+        Assert.Equal("KyanChen/sam2.1-hiera-tiny", sam.ModelScopeRepo);
+        Assert.Equal("sam2.1_hiera_tiny.pt", sam.ModelScopePath);
+
+        var yolo = Assert.Single(AiComponentInstaller.DefaultModelFiles, file => file.Path == "models/yolo11n.pt");
+        Assert.Equal(5613764, yolo.Size);
+        Assert.Equal("0EBBC80D4A7680D14987A577CD21342B65ECFD94632BD9A8DA63AE6417644EE1", yolo.Sha256);
+        Assert.Equal("yolo_master/YOLO11", yolo.ModelScopeRepo);
+        Assert.Equal("yolo11n.pt", yolo.ModelScopePath);
+    }
+
+    [Fact]
     public async Task GitHubManifestAndModelScopeRuntimeWorkWithoutGitHubRuntimeRequest()
     {
         var runtime = Zip("runtime.zip", ("backend/backend.exe", "fake")) with { ModelScopePath = "releases/v1.0.0/runtime.zip" };

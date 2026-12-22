@@ -48,7 +48,7 @@
 | 安装路径 | 国内优先源 | 官方回退源 | 大小 / SHA-256 |
 | --- | --- | --- | --- |
 | `sam/sam2.1_t.pt` | [ModelScope KyanChen/sam2.1-hiera-tiny](https://www.modelscope.cn/models/KyanChen/sam2.1-hiera-tiny) | [Meta SAM 2.1 Tiny](https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_tiny.pt) | 156,008,466 B / `7402E0D864FA82708A20FBD15BC84245C2F26DFF0EB43A4B5B93452DEB34BE69` |
-| `models/yolo11n.pt` | [ModelScope yolo_master/YOLO11](https://www.modelscope.cn/models/yolo_master/YOLO11) | [Ultralytics YOLO11n v8.3.0](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt) | 5,617,644 B / `0EBBC80D4A7680D14987A577CD21342B65ECFD94632BD9A8DA63AE6417644EE1` |
+| `models/yolo11n.pt` | [ModelScope yolo_master/YOLO11](https://www.modelscope.cn/models/yolo_master/YOLO11) | [Ultralytics YOLO11n v8.3.0](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt) | 5,613,764 B / `0EBBC80D4A7680D14987A577CD21342B65ECFD94632BD9A8DA63AE6417644EE1` |
 
 SAM2.1 Tiny 的 ModelScope 文件 SHA-256 与 Meta 官方文件相同；YOLO11n 的 ModelScope 文件与 Ultralytics 官方 v8.3.0 文件相同。SAM2.1 权重按 `sam2.1_t.pt` 命名安装，使 Ultralytics 选择 SAM2.1 配置。模型许可分别遵循 [SAM 2 Apache-2.0](https://github.com/facebookresearch/sam2/blob/main/LICENSE) 与 [Ultralytics AGPL-3.0](https://github.com/ultralytics/ultralytics/blob/main/LICENSE)。
 

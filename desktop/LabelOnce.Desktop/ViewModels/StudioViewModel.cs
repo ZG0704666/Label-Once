@@ -26,8 +26,8 @@ public partial class StudioViewModel : ObservableObject, IDisposable
     [ObservableProperty] string aiDownloadSource="ModelScope";
     [ObservableProperty] string aiComponentsDirectory=AiComponentInstaller.DefaultRoot;
     public string AiDownloadSourceHint => AiDownloadSource=="GitHub"
-        ? "优先使用 GitHub Release；模型权重使用对应官方源。"
-        : "ModelScope 优先。运行时清单或镜像资产缺失、不可用时，自动回退 GitHub。";
+        ? "运行时使用 GitHub Release；模型权重使用对应官方源。"
+        : "SAM / YOLO 权重直连 ModelScope；运行时按版本清单下载，镜像不可用时回退 GitHub。";
     public string[] AiDownloadSources { get; }=["ModelScope","GitHub"];
     partial void OnAiDownloadSourceChanged(string value)=>OnPropertyChanged(nameof(AiDownloadSourceHint));
     public IRelayCommand CancelAiInstallCommand { get; }
@@ -935,7 +935,9 @@ public partial class StudioViewModel : ObservableObject, IDisposable
             manifest=UserDialogs.Files("选择 AI 组件清单（与 ZIP 放在同一目录）","组件清单|*.json").FirstOrDefault();
             if(manifest is null)return;
         }
-        var includeWeights=UserDialogs.AiInstallIncludesWeights();
+        // Online install is a one-click path: install the runtime and the verified SAM/YOLO weights.
+        // Keep the optional weights prompt only for offline bundles, where the user may have runtime-only media.
+        var includeWeights=local?UserDialogs.AiInstallIncludesWeights():true;
         if(includeWeights is null)return;
         try{await SavePreferences();}
         catch(Exception exc){AiInstallStatusText="设置保存失败";AiInstallErrorText=exc.Message;AiStatus="设置保存失败，请检查组件目录";Status=AiStatus;AppendLog(exc.ToString());return;}
