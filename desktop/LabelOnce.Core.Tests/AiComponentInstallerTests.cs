@@ -155,11 +155,33 @@ public sealed class AiComponentInstallerTests : IDisposable
         var installer = new AiComponentInstaller(Installed, client, (_, _) => Task.CompletedTask);
         var progress = new RecordingProgress();
         await installer.InstallAsync(false, progress);
-        Assert.Contains("github.com/ZG0704666/Label-Once/releases/latest/download/ai-runtime-manifest.json", requested[0]);
+        Assert.Contains("modelscope.cn/api/v1/models/ZG0704666/label-once-ai-runtime/repo?Revision=master&FilePath=ai-runtime-manifest.json", requested[0]);
         Assert.EndsWith("download/v1.0.0/runtime.zip", requested[1]);
         Assert.Equal(2, requested.Count);
         Assert.NotNull(installer.ActiveBackend());
         Assert.Contains(progress.Items, item => item.Stage.EndsWith("runtime.zip", StringComparison.Ordinal) && item.Fraction > 0);
+    }
+
+    [Fact]
+    public async Task FallsBackToGitHubWhenModelScopeManifestIsUnavailable()
+    {
+        var runtime = Zip("runtime.zip", ("backend/backend.exe", "fake"));
+        var manifest = Manifest(runtime);
+        var requested = new List<string>();
+        using var client = new HttpClient(new FakeHandler(request =>
+        {
+            string url = request.RequestUri!.AbsoluteUri;
+            requested.Add(url);
+            if (url.Contains("modelscope.cn", StringComparison.Ordinal)) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            if (url.Contains("ai-runtime-manifest.json", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(File.ReadAllBytes(manifest)) };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(File.ReadAllBytes(Path.Combine(Source, runtime.Asset))) };
+        }));
+        var installer = new AiComponentInstaller(Installed, client, (_, _) => Task.CompletedTask);
+        await installer.InstallAsync(false);
+        Assert.Contains(requested, url => url.Contains("modelscope.cn/api/v1/models/ZG0704666/label-once-ai-runtime", StringComparison.Ordinal));
+        Assert.Contains(requested, url => url.Contains("github.com/ZG0704666/Label-Once/releases/latest/download/ai-runtime-manifest.json", StringComparison.Ordinal));
+        Assert.NotNull(installer.ActiveBackend());
     }
 
     [Fact]
@@ -334,7 +356,9 @@ public sealed class AiComponentInstallerTests : IDisposable
         var runtime = Zip("runtime.zip", ("backend/backend.exe", "fake"));
         var manifest = Manifest(runtime);
         var previous = await Installer().InstallAsync(false, localManifest: manifest);
-        using var client = new HttpClient(new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
+        using var client = new HttpClient(new FakeHandler(request => IsManifestRequest(request)
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(File.ReadAllBytes(manifest)) }
+            : new HttpResponseMessage(HttpStatusCode.NotFound)));
         var installer = new AiComponentInstaller(Installed, client, (_, _) => Task.CompletedTask);
         await Assert.ThrowsAsync<HttpRequestException>(() => installer.InstallAsync(false));
         Assert.Equal(Path.Combine(previous, "backend", "backend.exe"), installer.ActiveBackend());
@@ -375,6 +399,77 @@ public sealed class AiComponentInstallerTests : IDisposable
         await new AiComponentInstaller(Installed, client, (_, _) => Task.CompletedTask).InstallAsync(false);
         Assert.Contains(requests, uri => uri.Contains("/api/v1/models/owner/labelonce-ai/repo?", StringComparison.Ordinal));
         Assert.Contains(requests, uri => uri.Contains("download/v1.0.0/runtime.zip", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ClearsPartialFromPrimaryBeforeTryingFallbackSource()
+    {
+        var runtime = Zip("runtime.zip", ("backend/backend.exe", "fake")) with { ModelScopePath = "releases/v1.0.0/runtime.zip" };
+        var manifest = Manifest(runtime, modelscopeRepo: "owner/runtime-mirror");
+        string downloadRoot = Path.Combine(Installed, ".downloads", "v1.0.0");
+        Directory.CreateDirectory(downloadRoot);
+        string partial = Path.Combine(downloadRoot, runtime.Sha256.ToLowerInvariant() + ".blob.partial");
+        File.WriteAllBytes(partial, [1, 2, 3, 4]);
+        long? githubRangeStart = -1;
+        using var client = new HttpClient(new FakeHandler(request =>
+        {
+            string url = request.RequestUri!.AbsoluteUri;
+            if (url.Contains("ai-runtime-manifest.json", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(File.ReadAllBytes(manifest)) };
+            if (url.Contains("/api/v1/models/owner/runtime-mirror/repo?", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            githubRangeStart = request.Headers.Range?.Ranges.Single().From;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new ByteArrayContent(File.ReadAllBytes(Path.Combine(Source, runtime.Asset))) };
+        }));
+        var installer = new AiComponentInstaller(Installed, client, (_, _) => Task.CompletedTask);
+        await installer.InstallAsync(false);
+        Assert.Null(githubRangeStart);
+        Assert.NotNull(installer.ActiveBackend());
+    }
+
+    [Fact]
+    public async Task GitHubSourcePreferenceUsesGitHubForRuntimeAsset()
+    {
+        var runtime = Zip("runtime.zip", ("backend/backend.exe", "fake")) with { ModelScopePath = "releases/v1.0.0/runtime.zip" };
+        var manifest = Manifest(runtime, modelscopeRepo: "owner/runtime-mirror");
+        var requested = new List<string>();
+        using var client = new HttpClient(new FakeHandler(request =>
+        {
+            string url = request.RequestUri!.AbsoluteUri;
+            requested.Add(url);
+            if (url.Contains("ai-runtime-manifest.json", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(File.ReadAllBytes(manifest)) };
+            if (url.Contains("/api/v1/models/owner/runtime-mirror/repo?", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(File.ReadAllBytes(Path.Combine(Source, runtime.Asset))) };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }));
+        await new AiComponentInstaller(Installed, client, (_, _) => Task.CompletedTask).InstallAsync(false, source: "GitHub");
+        Assert.StartsWith("https://www.modelscope.cn/", requested[0]);
+        Assert.Contains(requested, url => url.EndsWith("download/v1.0.0/runtime.zip", StringComparison.Ordinal));
+        Assert.Contains(requested, url => url.Contains("/api/v1/models/owner/runtime-mirror/repo?", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TamperedRuntimeFromBothSourcesIsRejectedAndNeverActivated()
+    {
+        var runtime = Zip("runtime.zip", ("backend/backend.exe", "fake")) with { ModelScopePath = "releases/v1.0.0/runtime.zip" };
+        var manifest = Manifest(runtime, modelscopeRepo: "owner/runtime-mirror");
+        using var client = new HttpClient(new FakeHandler(request =>
+        {
+            string url = request.RequestUri!.AbsoluteUri;
+            if (url.Contains("ai-runtime-manifest.json", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(File.ReadAllBytes(manifest)) };
+            byte[] tampered = File.ReadAllBytes(Path.Combine(Source, runtime.Asset));
+            tampered[0] ^= 0xFF;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(tampered) };
+        }));
+        var installer = new AiComponentInstaller(Installed, client, (_, _) => Task.CompletedTask);
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => installer.InstallAsync(false));
+        Assert.Contains("SHA-256 校验失败", error.Message, StringComparison.Ordinal);
+        Assert.Null(installer.ActiveBackend());
+        Assert.Empty(Directory.GetFiles(Path.Combine(Installed, ".downloads", "v1.0.0"), "*.blob"));
+        Assert.Empty(Directory.GetFiles(Path.Combine(Installed, ".downloads", "v1.0.0"), "*.partial"));
     }
 
     [Fact]

@@ -18,6 +18,7 @@ public sealed record ComponentProgress(string Stage, double Fraction, long Recei
 public sealed class AiComponentInstaller
 {
     public const string ReleaseRoot = "https://github.com/ZG0704666/Label-Once/releases/";
+    const string RuntimeManifestUrl = "https://www.modelscope.cn/api/v1/models/ZG0704666/label-once-ai-runtime/repo?Revision=master&FilePath=ai-runtime-manifest.json";
     // ModelScope payloads were compared byte-for-byte with the official upstream files before pinning these hashes.
     public static IReadOnlyList<RemoteModelFile> DefaultModelFiles { get; } =
     [
@@ -180,31 +181,49 @@ public sealed class AiComponentInstaller
 
     async Task<ComponentManifest> ReadRemoteManifestAsync(IProgress<ComponentProgress>? progress, CancellationToken token)
     {
-        progress?.Report(new("读取 GitHub 组件清单", 0));
-        try
+        Exception? lastError = null;
+        var modelscope = (Name: "ModelScope", Uri: new Uri(RuntimeManifestUrl));
+        var github = (Name: "GitHub", Uri: new Uri(ReleaseRoot + "latest/download/ai-runtime-manifest.json"));
+        foreach (var (name, uri) in new[] { modelscope, github })
         {
-            var uri = new Uri(ReleaseRoot + "latest/download/ai-runtime-manifest.json");
-            using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token);
-            response.EnsureSuccessStatusCode();
-            if (response.Content.Headers.ContentLength is > 1024 * 1024) throw new InvalidDataException("AI 组件清单过大");
-            await using var stream = await response.Content.ReadAsStreamAsync(token);
-            using var output = new MemoryStream();
-            var buffer = new byte[16 * 1024];
-            int count;
-            while ((count = await stream.ReadAsync(buffer, token)) > 0)
+            progress?.Report(new("读取 " + name + " 组件清单", 0));
+            using var sourceTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            sourceTimeout.CancelAfter(TimeSpan.FromSeconds(15));
+            try
             {
-                if (output.Length + count > 1024 * 1024) throw new InvalidDataException("AI 组件清单过大");
-                output.Write(buffer, 0, count);
+                using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, sourceTimeout.Token);
+                response.EnsureSuccessStatusCode();
+                if (response.Content.Headers.ContentLength is > 1024 * 1024) throw new InvalidDataException("AI 组件清单过大");
+                await using var stream = await response.Content.ReadAsStreamAsync(sourceTimeout.Token);
+                using var output = new MemoryStream();
+                var buffer = new byte[16 * 1024];
+                int count;
+                while ((count = await stream.ReadAsync(buffer, sourceTimeout.Token)) > 0)
+                {
+                    if (output.Length + count > 1024 * 1024) throw new InvalidDataException("AI 组件清单过大");
+                    output.Write(buffer, 0, count);
+                }
+                var manifest = JsonSerializer.Deserialize<ComponentManifest>(output.ToArray(), JsonOptions)
+                    ?? throw new InvalidDataException("AI 组件清单为空");
+                ValidateRemoteManifest(manifest);
+                return manifest;
             }
-            return JsonSerializer.Deserialize<ComponentManifest>(output.ToArray(), JsonOptions)
-                ?? throw new InvalidDataException("AI 组件清单为空");
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (OperationCanceledException exc) { lastError = new TimeoutException(name + " 组件清单请求超时", exc); }
+            catch (Exception exc) when (exc is HttpRequestException or IOException or JsonException or InvalidDataException)
+            { lastError = exc; }
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-        catch (HttpRequestException) { throw; }
-        catch (Exception exc) when (exc is IOException or JsonException or InvalidDataException)
-        {
-            throw new IOException("无法读取 AI 组件清单，请检查网络或重试", exc);
-        }
+        throw new IOException("无法读取 AI 组件清单，请检查网络或重试", lastError);
+    }
+
+    static void ValidateRemoteManifest(ComponentManifest manifest)
+    {
+        if (manifest.Schema != 1) throw new InvalidDataException("AI 组件清单版本不支持，请更新桌面端");
+        SafeSegment(manifest.Version);
+        if (manifest.Runtime is null) throw new InvalidDataException("清单缺少运行时");
+        ValidateAsset(manifest.Runtime);
+        if (manifest.Weights is not null) ValidateAsset(manifest.Weights);
+        foreach (var file in manifest.ModelFiles ?? []) ValidateModelFile(file);
     }
 
     static async Task<ComponentManifest> ReadLocalManifestAsync(string path, CancellationToken token)
@@ -373,19 +392,31 @@ public sealed class AiComponentInstaller
         if (File.Exists(cache)) File.Delete(cache);
         var partial = cache + ".partial";
         var sources = new List<(string Name, Uri Uri)>();
-        if (preferredSource == "ModelScope" && modelScopePath is not null && manifest.ModelScopeRepo is not null)
-            sources.Add(("ModelScope", ModelScopeAsset(manifest.ModelScopeRepo, manifest.ModelScopeRevision ?? "master", modelScopePath)));
         string fallbackName = releaseUri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase) ? "GitHub" : "官方源";
-        if (preferredSource == "ModelScope" && sources.Count == 0)
-            report("ModelScope 暂不可用，改用" + fallbackName, 0);
-        sources.Add((fallbackName, releaseUri));
-        Exception? lastError = null;
-        foreach (var item in sources)
+        bool hasModelScope = modelScopePath is not null && manifest.ModelScopeRepo is not null;
+        var modelScope = hasModelScope
+            ? (Name: "ModelScope", Uri: ModelScopeAsset(manifest.ModelScopeRepo!, manifest.ModelScopeRevision ?? "master", modelScopePath!))
+            : default;
+        if (preferredSource == "ModelScope")
         {
-            if (item.Name == fallbackName && preferredSource == "ModelScope")
-                report("切换到" + fallbackName + "下载 " + name, 0);
-            else
-                report("从 " + item.Name + " 下载 " + name, File.Exists(partial) ? new FileInfo(partial).Length : 0);
+            if (hasModelScope) sources.Add(modelScope);
+            sources.Add((fallbackName, releaseUri));
+        }
+        else
+        {
+            sources.Add((fallbackName, releaseUri));
+            if (hasModelScope) sources.Add(modelScope);
+        }
+        if (preferredSource == "ModelScope" && !hasModelScope)
+            report("ModelScope 暂不可用，改用" + fallbackName, 0);
+        Exception? lastError = null;
+        for (int sourceIndex = 0; sourceIndex < sources.Count; sourceIndex++)
+        {
+            var item = sources[sourceIndex];
+            if (sourceIndex > 0 && File.Exists(partial)) File.Delete(partial);
+            report(sourceIndex > 0
+                ? "切换到" + item.Name + "下载 " + name
+                : "从 " + item.Name + " 下载 " + name, File.Exists(partial) ? new FileInfo(partial).Length : 0);
             for (int attempt = 1; attempt <= 3; attempt++)
             {
                 token.ThrowIfCancellationRequested();
@@ -407,6 +438,8 @@ public sealed class AiComponentInstaller
                 }
             }
         }
+        if (lastError is InvalidDataException integrityError)
+            throw new InvalidDataException($"AI 组件 {name} 大小或 SHA-256 校验失败；无效文件已丢弃", integrityError);
         if (lastError is HttpRequestException httpError) throw httpError;
         throw new IOException($"AI 组件 {name} 下载失败；请检查网络或切换下载源", lastError);
     }

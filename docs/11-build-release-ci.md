@@ -52,11 +52,11 @@
 
 SAM2.1 Tiny 的 ModelScope 文件 SHA-256 与 Meta 官方文件相同；YOLO11n 的 ModelScope 文件与 Ultralytics 官方 v8.3.0 文件相同。SAM2.1 权重按 `sam2.1_t.pt` 命名安装，使 Ultralytics 选择 SAM2.1 配置。模型许可分别遵循 [SAM 2 Apache-2.0](https://github.com/facebookresearch/sam2/blob/main/LICENSE) 与 [Ultralytics AGPL-3.0](https://github.com/ultralytics/ultralytics/blob/main/LICENSE)。
 
-自定义 CUDA 推理/训练运行时不是公开模型权重，没有可替代它的第三方上游包。运行时清单从 GitHub Release 读取；只有清单配置了 ModelScope 仓库、运行时路径，并且对应文件已上传到该仓库时，下载器才会先尝试镜像。镜像缺失、不可用或校验失败时会回退到该版本 GitHub Release。仅在清单里生成 modelScopePath 不代表镜像资产已发布。
+自定义 CUDA 推理/训练运行时不是公开模型权重，没有可替代它的第三方上游包。运行时清单默认先从 ModelScope 的 ZG0704666/label-once-ai-runtime 主分支读取，请求失败、超时或清单无效时回退 GitHub Latest Release。用户显式选择 GitHub 时，运行时资产按 GitHub、ModelScope 顺序尝试；默认选择 ModelScope 时按 ModelScope、GitHub 顺序尝试。只有清单配置了 ModelScope 仓库和路径才会尝试镜像，镜像缺失、不可用或大小/SHA-256 校验失败时切换来源。清单限制为 1 MiB，每个来源请求最多等待 15 秒。仅在清单里生成 modelScopePath 不代表镜像资产已发布。
 
 CUDA 运行时镜像仓库为 `ZG0704666/label-once-ai-runtime`。v1.0.1 的两个运行时分片和可选权重包已上传到 `releases/v1.0.1/`，并通过 `python scripts/checks/check_ai_mirror.py --assets dist/ai-components --remote` 的大小与 SHA-256 远端校验。仓库包含项目 `LICENSE` 和说明各组件许可的 README；由于文件是多许可组合，仓库元数据不声明一个覆盖全部文件的单一许可证。
 
-镜像上传完成不等于桌面端已经切换来源：桌面安装器仍从 GitHub Release 获取版本清单。当前公开最新版本仍是 v1.0.0，该版本未包含运行时 ModelScope 路径，所以现有安装器下载运行时仍走 GitHub。要让新安装器使用魔搭，必须把包含 `modelScopeRepo: ZG0704666/label-once-ai-runtime` 与 v1.0.1 分片路径的清单随 v1.0.1 GitHub Release 发布。`desktop/scripts/build.ps1 -IncludeAiRuntime -Version vX.Y.Z` 现在默认把新运行时镜像路径指向该仓库；也可以用 `-ModelScopeRepo` 或 `LABELONCE_MODELSCOPE_REPO` 覆盖。发布前应再次运行远端校验。
+镜像上传完成不等于桌面端已能下载：最新桌面端会从 ModelScope 获取根目录清单，但运行时镜像只有在清单声明对应仓库与路径、且文件已上传时才会命中；GitHub Release 清单作为请求失败时的回退。v1.0.1 镜像资产需同时发布匹配的 GitHub Release 文件，才能保证 GitHub 回退可用。发布版本与镜像资产版本应保持一致。desktop/scripts/build.ps1 -IncludeAiRuntime -Version vX.Y.Z 默认把新运行时镜像路径指向该仓库；也可以用 -ModelScopeRepo 或 LABELONCE_MODELSCOPE_REPO 覆盖。发布前应再次运行远端校验。
 
 离线安装仍接受 `ai-runtime-manifest.json`、运行时 ZIP 分片和可选权重 ZIP。离线包中的文件在解压前校验 SHA-256；更新线上下载清单时，同一版本资产不可覆盖，模型文件内容变化时须更新固定校验值。
 

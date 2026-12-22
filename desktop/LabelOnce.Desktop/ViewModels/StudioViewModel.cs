@@ -26,8 +26,8 @@ public partial class StudioViewModel : ObservableObject, IDisposable
     [ObservableProperty] string aiDownloadSource="ModelScope";
     [ObservableProperty] string aiComponentsDirectory=AiComponentInstaller.DefaultRoot;
     public string AiDownloadSourceHint => AiDownloadSource=="GitHub"
-        ? "运行时使用 GitHub Release；模型权重使用对应官方源。"
-        : "SAM / YOLO 权重直连 ModelScope；运行时按版本清单下载，镜像不可用时回退 GitHub。";
+        ? "清单始终先尝试 ModelScope；运行时按 GitHub → ModelScope 回退，权重按官方来源优先。"
+        : "清单始终先尝试 ModelScope；运行时及 SAM / YOLO 权重按 ModelScope → GitHub / 官方源回退。";
     public string[] AiDownloadSources { get; }=["ModelScope","GitHub"];
     partial void OnAiDownloadSourceChanged(string value)=>OnPropertyChanged(nameof(AiDownloadSourceHint));
     public IRelayCommand CancelAiInstallCommand { get; }
