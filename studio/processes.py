@@ -158,9 +158,21 @@ class ProcessManager:
                 if force and self.process.poll() is None:
                     # Kill the process tree too (DDP/export may have subprocesses).
                     if os.name == 'nt':
-                        subprocess.run(['taskkill', '/PID', str(self.process.pid), '/T', '/F'],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            creationflags=subprocess.CREATE_NO_WINDOW)
+                        try:
+                            result = subprocess.run(['taskkill', '/PID', str(self.process.pid), '/T', '/F'],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                creationflags=subprocess.CREATE_NO_WINDOW)
+                        except OSError:
+                            result = None
+                        # A restricted desktop, an already-exiting child, or a policy
+                        # failure can make taskkill return without terminating the
+                        # process. Fall back to the handle we own so the supervisor
+                        # cannot remain busy forever after a forced stop.
+                        if (result is None or result.returncode != 0) and self.process.poll() is None:
+                            try:
+                                self.process.kill()
+                            except OSError:
+                                pass
                     else:
                         self.process.kill()
         return {'busy': self.busy}
