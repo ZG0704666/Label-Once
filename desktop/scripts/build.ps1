@@ -62,7 +62,7 @@ try {
         if ($IncludeAiRuntime) {
             Invoke-BuildStep 'package-ai-components' {
                 $packageArgs = @('--runtime', $backendSource, '--output', (Join-Path $sourceRoot 'dist\ai-components'), '--version', $Version)
-                $effectiveModelScopeRepo = if ($ModelScopeRepo) { $ModelScopeRepo } else { $env:LABELONCE_MODELSCOPE_REPO }
+                $effectiveModelScopeRepo = if ($ModelScopeRepo) { $ModelScopeRepo } elseif ($env:LABELONCE_MODELSCOPE_REPO) { $env:LABELONCE_MODELSCOPE_REPO } else { 'ZG0704666/label-once-ai-runtime' }
                 if ($effectiveModelScopeRepo) { $packageArgs += @('--modelscope-repo', $effectiveModelScopeRepo) }
                 & $pythonPath (Join-Path $sourceRoot 'scripts\package_ai_components.py') @packageArgs
             }

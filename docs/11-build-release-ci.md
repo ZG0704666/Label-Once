@@ -54,7 +54,9 @@ SAM2.1 Tiny 的 ModelScope 文件 SHA-256 与 Meta 官方文件相同；YOLO11n 
 
 自定义 CUDA 推理/训练运行时不是公开模型权重，没有可替代它的第三方上游包。运行时清单从 GitHub Release 读取；只有清单配置了 ModelScope 仓库、运行时路径，并且对应文件已上传到该仓库时，下载器才会先尝试镜像。镜像缺失、不可用或校验失败时会回退到该版本 GitHub Release。仅在清单里生成 modelScopePath 不代表镜像资产已发布。
 
-最近一次发布核查显示，GitHub Release v1.0.0 的运行时清单未配置 `modelScopeRepo` 或运行时分片路径，因此运行时会从 GitHub 下载；SAM/YOLO 权重仍默认从各自的 ModelScope 仓库下载。工作区打包配置可生成镜像路径，但必须先上传清单列出的全部文件，再运行 `python scripts/checks/check_ai_mirror.py --assets dist/ai-components --remote` 完整验证，才能让运行时实际走 ModelScope。
+CUDA 运行时镜像仓库为 `ZG0704666/label-once-ai-runtime`。v1.0.1 的两个运行时分片和可选权重包已上传到 `releases/v1.0.1/`，并通过 `python scripts/checks/check_ai_mirror.py --assets dist/ai-components --remote` 的大小与 SHA-256 远端校验。仓库包含项目 `LICENSE` 和说明各组件许可的 README；由于文件是多许可组合，仓库元数据不声明一个覆盖全部文件的单一许可证。
+
+镜像上传完成不等于桌面端已经切换来源：桌面安装器仍从 GitHub Release 获取版本清单。当前公开最新版本仍是 v1.0.0，该版本未包含运行时 ModelScope 路径，所以现有安装器下载运行时仍走 GitHub。要让新安装器使用魔搭，必须把包含 `modelScopeRepo: ZG0704666/label-once-ai-runtime` 与 v1.0.1 分片路径的清单随 v1.0.1 GitHub Release 发布。`desktop/scripts/build.ps1 -IncludeAiRuntime -Version vX.Y.Z` 现在默认把新运行时镜像路径指向该仓库；也可以用 `-ModelScopeRepo` 或 `LABELONCE_MODELSCOPE_REPO` 覆盖。发布前应再次运行远端校验。
 
 离线安装仍接受 `ai-runtime-manifest.json`、运行时 ZIP 分片和可选权重 ZIP。离线包中的文件在解压前校验 SHA-256；更新线上下载清单时，同一版本资产不可覆盖，模型文件内容变化时须更新固定校验值。
 
