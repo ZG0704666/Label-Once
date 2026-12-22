@@ -32,12 +32,41 @@
 4. 生成文件清单并统计最终目录字节数，默认不得超过十进制 5,000,000,000 字节；
 5. 全部成功后才切换成品目录，构建日志保存在 logs/build/。
 
-如通过双击启动构建，请使用 desktop/scripts/build.cmd；失败时窗口会停留并提示查看 logs/build/。PowerShell 自动化继续直接调用 build.ps1。
+如通过双击启动构建，请使用 desktop/scripts/build.cmd；成功和失败后均等待按键，并保留原始退出码。直接运行 build.ps1 时默认等待 Enter；自动化使用 -NoPause。build.ps1 保存为 UTF-8 BOM，兼容 Windows PowerShell 5.1；不要移除 BOM。日志位于 logs/build/。
 产物入口：`Release/TrainStudio-WPF/LabelOnce.exe`。
 
 可用 -SkipBackend 跳过后端打包（要求已有后端的 profile 与当前配置一致）。-IncludeAiRuntime -Version vX.Y.Z 构建独立 AI 后端到 dist/backend-ai，并在 dist/ai-components 生成可选 Release 资产，不进入轻量主包。资产包括运行时分片 ZIP、可选权重 ZIP、SHA-256 清单与 ai-runtime-manifest.json；上传到同标签 GitHub Release 后供桌面端下载。
 
 > 分发时复制整个 Release/TrainStudio-WPF/，保留 backend/ 与运行库；不要只复制 EXE。轻量主包支持离线手工标注；SAM、训练与评测可在设置页按需安装 AI 运行时与权重。
+
+### 2.1 AI 下载源：方案 C（已确认）
+
+主安装包/下载包限制为十进制 5 GB；CUDA 运行时与模型权重按需下载。YOLO11n 和 SAM2.1 Tiny 使用逐文件来源与固定 SHA-256：国内默认 ModelScope，失败时分别回退到 Ultralytics GitHub Release 与 Meta 官方文件。用户选择 GitHub 时直接走对应上游文件。镜像传输不作为信任依据，文件必须匹配清单中的大小和 SHA-256。
+
+模型来源与哈希清单如下：
+
+| 安装路径 | 国内优先源 | 官方回退源 | 大小 / SHA-256 |
+| --- | --- | --- | --- |
+| `sam/sam2.1_t.pt` | [ModelScope KyanChen/sam2.1-hiera-tiny](https://www.modelscope.cn/models/KyanChen/sam2.1-hiera-tiny) | [Meta SAM 2.1 Tiny](https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_tiny.pt) | 156,008,466 B / `7402E0D864FA82708A20FBD15BC84245C2F26DFF0EB43A4B5B93452DEB34BE69` |
+| `models/yolo11n.pt` | [ModelScope yolo_master/YOLO11](https://www.modelscope.cn/models/yolo_master/YOLO11) | [Ultralytics YOLO11n v8.3.0](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt) | 5,613,764 B / `0EBBC80D4A7680D14987A577CD21342B65ECFD94632BD9A8DA63AE6417644EE1` |
+
+SAM2.1 Tiny 的 ModelScope 文件 SHA-256 与 Meta 官方文件相同；YOLO11n 的 ModelScope 文件与 Ultralytics 官方 v8.3.0 文件相同。SAM2.1 权重按 `sam2.1_t.pt` 命名安装，使 Ultralytics 选择 SAM2.1 配置。模型许可分别遵循 [SAM 2 Apache-2.0](https://github.com/facebookresearch/sam2/blob/main/LICENSE) 与 [Ultralytics AGPL-3.0](https://github.com/ultralytics/ultralytics/blob/main/LICENSE)。
+
+自定义 CUDA 推理/训练运行时不是公开模型权重，没有可替代它的第三方上游包。运行时清单默认先从 ModelScope 的 ZG0704666/label-once-ai-runtime 主分支读取，请求失败、超时或清单无效时回退 GitHub Latest Release。用户显式选择 GitHub 时，运行时资产按 GitHub、ModelScope 顺序尝试；默认选择 ModelScope 时按 ModelScope、GitHub 顺序尝试。只有清单配置了 ModelScope 仓库和路径才会尝试镜像，镜像缺失、不可用或大小/SHA-256 校验失败时切换来源。清单限制为 1 MiB，每个来源请求最多等待 15 秒。仅在清单里生成 modelScopePath 不代表镜像资产已发布。
+
+CUDA 运行时镜像仓库为 `ZG0704666/label-once-ai-runtime`。v1.0.1 的两个运行时分片和可选权重包已上传到 `releases/v1.0.1/`，字节级大小和 SHA-256 远端校验通过；之后发现该版冻结后端启动时缺少 Torch Python 源码，因此 **v1.0.1 不能作为可用 AI 运行时发布**。修复版应使用新版本目录，禁止覆盖已存在的 `releases/v1.0.1/`。仓库包含项目 `LICENSE` 和说明各组件许可的 README；由于文件是多许可组合，仓库元数据不声明一个覆盖全部文件的单一许可证。
+
+传输校验通过不代表运行时已通过启动验收。旧完整运行时发现 Torch 启动时缺少 Python 源码的问题；最新 `Backend.spec` 已保留这些源码。必须重新构建并以新版本（例如 v1.0.2）发布，不能只更新桌面端或覆盖 v1.0.1。先验收新后端，再打包、上传版本目录、远端逐文件校验，最后更新 ModelScope 根目录清单。GitHub Tag/Release 尚未发布时回退源可能返回 404，这不影响从已验证的 ModelScope 资产安装，也不阻塞源码 PR。
+
+镜像上传完成不等于桌面端已能下载：最新桌面端会从 ModelScope 获取根目录清单，但运行时镜像只有在清单声明对应仓库与路径、且文件已上传时才会命中；GitHub Release 清单作为请求失败时的回退。v1.0.2 修复版资产尚未上传，上传前 ModelScope 根目录清单应继续保留可用版本；GitHub Tag/Release 未创建时 GitHub 回退返回 404 是预期现象。发布版本与镜像资产版本应保持一致。desktop/scripts/build.ps1 -IncludeAiRuntime -Version vX.Y.Z 默认把新运行时镜像路径指向该仓库；也可以用 -ModelScopeRepo 或 LABELONCE_MODELSCOPE_REPO 覆盖。发布前应再次运行远端校验。
+
+离线安装仍接受 `ai-runtime-manifest.json`、运行时 ZIP 分片和可选权重 ZIP。离线包中的文件在解压前校验 SHA-256；更新线上下载清单时，同一版本资产不可覆盖，模型文件内容变化时须更新固定校验值。
+
+下载器最多并发两个发布分片，每个源最多尝试三次，遇到 401/403/404 不重复等待；60 秒无数据触发重试。桌面端请求会发送 `LabelOnce/1.0` User-Agent，避免 ModelScope CDN 将无标识的 .NET 请求按 UA 访问策略拒绝。支持 HTTP Range 续传，服务器忽略 Range 时安全从头下载。以版本和 SHA-256 标识缓存，失败/取消后保留有效文件；重新安装时校验后复用。源站切换仍按相同清单校验，安装成功后才删除所用缓存。用户可在设置中指定 AI 组件目录；空间预检按目标磁盘、缓存缺口、暂存包与解压空间估算。原 AI 运行时在新后端自检成功前保持可用。
+
+下载进度占总流程的 75%，校验占 5%，解压占 14%，自检和启用占 6%；显示来源、总字节数、速度及预计剩余时间。速度受网络影响，不能承诺固定提速倍数。
+
+桌面端会以轻量项目摘要打开项目，再通过 JSONL v1 的 `images.list` 分页读取素材状态；不传 `include_images=false` 的旧客户端仍可使用原有完整快照响应。
 
 ---
 
@@ -47,7 +76,7 @@
 
 Both profiles share the same headless entry point. The default lightweight profile packages the JSONL bridge, image/video utilities and offline annotation dependencies. It excludes Torch, Ultralytics, TensorRT, OpenVINO, ONNX Runtime and CUDA, and writes build-profile.txt as lightweight.
 
-The full core profile collects Ultralytics submodules, Torch and scripts/rth_torch.py for SAM2, YOLO inference/training/evaluation and TorchScript export. TensorRT, OpenVINO and ONNX exporters are excluded from the first-run runtime to keep the optional CUDA download under 5 GB. The profile writes build-profile.txt as full. The build script sends it to dist/backend-ai; scripts/package_ai_components.py creates the core runtime and optional model-weight archives, SHA-256 manifest and release parts. Runtime archives are split into assets below 1.9 GB for GitHub Release upload.
+The full core profile collects Ultralytics submodules, Torch and scripts/rth_torch.py for SAM2, YOLO inference/training/evaluation and TorchScript export. Torch Python sources are retained in the frozen full profile because recent Torch distributed configuration performs an `inspect.getsource` call during startup; without those sources the AI backend exits before the JSONL bridge can answer `hello`. TensorRT, OpenVINO and ONNX exporters are excluded from the first-run runtime to keep the optional CUDA download under 5 GB. The profile writes build-profile.txt as full. The build script sends it to dist/backend-ai; scripts/package_ai_components.py creates the core runtime and optional model-weight archives, SHA-256 manifest and release parts. Runtime archives are split into assets below 1.9 GB for GitHub Release upload.
 
 Both profiles force the modern System32 VS2022 CRT into the bundle. This prevents the stale Conda CRT copies from causing torch c10.dll initialization failures. console=True preserves stdin/stdout protocol pipes while the WPF process starts the backend hidden.
 
@@ -79,6 +108,8 @@ Both profiles force the modern System32 VS2022 CRT into the bundle. This prevent
 | `package-windows` | `windows-latest` | tag 或手动 | 发布 self-contained WPF 并上传 artifact（**仅 WPF 构建冒烟**；可分发的完整成品由 `desktop/scripts/build.ps1` 在具备 labelonce 环境的机器上产出） |
 
 `package-windows` 依赖前两个作业；PR 只跑测试与构建，不打正式包。
+
+Tag 流程的 `release-publish` 只创建 **Draft Release**；其中 `LabelOnce-wpf-win-x64.zip` 仍是 WPF 冒烟产物，不能作为完整桌面软件分发。发布者需移除该冒烟附件，上传本地验收通过的轻量主包（整个 `Release/TrainStudio-WPF/` 的 ZIP，含 `backend/backend.exe`），以及匹配版本的 AI 清单、分片和校验文件，确认后再手动发布。AI 运行时单独按需下载，不并入主包。
 
 ### 4.3 Python 测试环境
 
@@ -156,10 +187,11 @@ CI 的 Python 测试作业不再依赖 GPU、模型权重或 torch，运行时�
 ## 6. 发布产物检查清单
 
 - [ ] `LabelOnce.exe` 能启动，`backend/backend.exe` 存在；
-- [ ] `models/`、`sam/` 含所需权重；
+- [ ] 主包不含 AI 运行时或权重；可选组件的下载、哈希校验和启用通过验收；
 - [ ] `LabelOnce.exe` 目录包含全部运行库（self-contained）；
 - [ ] `docs/` 随包分发；
-- [ ] 版本号/标签与 `requirements.lock.txt` 一致；
+- [ ] 桌面发布版本、AI 清单版本、镜像目录与 GitHub Tag/Release 一致；依赖与 `requirements.lock.txt` 一致；
+- [ ] Tag 自动创建的 Draft Release 已替换为包含后端的完整轻量主包；
 - [ ] 在干净 Windows 机器上做一次启动 + 打开项目 + 保存标注的冒烟测试；
 - [ ] TensorRT engine 在目标机器重新导出（如使用）。
 

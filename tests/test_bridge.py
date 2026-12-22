@@ -40,6 +40,24 @@ def test_raw_exif_save_confirm_and_compatibility(service,tmp_path):
     assert service.snapshot()['images'][0]['status']=='pending'
 
 
+def test_images_list_paginates_and_snapshot_can_omit_image_rows(service, tmp_path):
+    for name in ('page-a.png', 'page-b.png', 'page-c.png'):
+        Image.new('RGB', (8, 8)).save(tmp_path/name)
+    service.dispatch('images.import', {'paths': [str(tmp_path/name) for name in ('page-a.png', 'page-b.png', 'page-c.png')]})
+
+    first = service.dispatch('images.list', {'offset': 0, 'limit': 2})
+    second = service.dispatch('images.list', {'offset': 2, 'limit': 2})
+    summary = service.dispatch('project.snapshot', {'include_images': False})
+
+    assert first['total'] == second['total'] == 3
+    assert len(first['images']) == 2 and len(second['images']) == 1
+    assert summary['images'] == [] and summary['stats'] == {'total': 3}
+    with pytest.raises(ValueError):
+        service.dispatch('images.list', {'offset': -1, 'limit': 2})
+    with pytest.raises(ValueError):
+        service.dispatch('images.list', {'offset': 0, 'limit': 1001})
+
+
 def test_failed_save_never_confirms(service,monkeypatch):
     Image.new('RGB',(20,30)).save(service.project.images/'a.png')
     def fail(*args):raise OSError('模拟磁盘写入失败')
@@ -106,6 +124,35 @@ def test_review_sweep_auto_confirms_safe_samples(service, tmp_path):
     assert statuses[safe]=='confirmed' and statuses[changed]=='pending' and statuses[unknown]=='pending'
     with pytest.raises(ValueError):
         service.dispatch('review.sweep', {'names': ['../outside.png']})
+
+
+def test_review_sweep_preview_does_not_confirm_safe_negative_samples(service, tmp_path):
+    source = tmp_path/'preview-negative.png'
+    Image.new('RGB', (10, 10)).save(source)
+    name = service.dispatch('images.import', {'paths': [str(source)]})['names'][0]
+    service.dispatch('annotation.save', {'name': name, 'boxes': []})
+
+    preview = service.dispatch('review.sweep.preview', {'names': [name]})
+
+    assert preview['confirmed'] == [name]
+    assert preview['reviewing'] == []
+    assert service.snapshot()['images'][0]['status'] == 'pending'
+
+
+def test_review_unconfirm_returns_sweep_result_to_pending_without_changing_label(service, tmp_path):
+    source = tmp_path/'undo-negative.png'
+    Image.new('RGB', (10, 10)).save(source)
+    name = service.dispatch('images.import', {'paths': [str(source)]})['names'][0]
+    service.dispatch('annotation.save', {'name': name, 'boxes': []})
+    service.dispatch('review.sweep', {'names': [name]})
+    label = service.project.labels.folder/'undo-negative.txt'
+    before = label.read_bytes()
+
+    result = service.dispatch('review.unconfirm', {'names': [name]})
+
+    assert result['unconfirmed'] == [name]
+    assert label.read_bytes() == before
+    assert service.snapshot()['images'][0]['status'] == 'pending'
 
 
 def test_task_start_train_auto_activates_dataset_version(service, tmp_path, monkeypatch):

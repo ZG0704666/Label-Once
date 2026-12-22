@@ -1,11 +1,14 @@
-param(
+﻿param(
     [switch]$SkipBackend,
     [switch]$IncludeAiRuntime,
     [switch]$NoPause,
     [string]$Version,
+    [string]$ModelScopeRepo,
     [long]$MaxPackageBytes = 5000000000
 )
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$OutputEncoding = [Console]::OutputEncoding
 $workspaceRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 
 $releaseRoot = Join-Path $workspaceRoot 'Release\TrainStudio-WPF'
@@ -58,7 +61,10 @@ try {
 
         if ($IncludeAiRuntime) {
             Invoke-BuildStep 'package-ai-components' {
-                & $pythonPath (Join-Path $sourceRoot 'scripts\package_ai_components.py') --runtime $backendSource --output (Join-Path $sourceRoot 'dist\ai-components') --version $Version
+                $packageArgs = @('--runtime', $backendSource, '--output', (Join-Path $sourceRoot 'dist\ai-components'), '--version', $Version)
+                $effectiveModelScopeRepo = if ($ModelScopeRepo) { $ModelScopeRepo } elseif ($env:LABELONCE_MODELSCOPE_REPO) { $env:LABELONCE_MODELSCOPE_REPO } else { 'ZG0704666/label-once-ai-runtime' }
+                if ($effectiveModelScopeRepo) { $packageArgs += @('--modelscope-repo', $effectiveModelScopeRepo) }
+                & $pythonPath (Join-Path $sourceRoot 'scripts\package_ai_components.py') @packageArgs
             }
             Write-Host "Optional AI assets: $(Join-Path $sourceRoot 'dist\ai-components')"
             return

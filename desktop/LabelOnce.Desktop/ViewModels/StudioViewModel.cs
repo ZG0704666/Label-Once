@@ -14,22 +14,35 @@ namespace LabelOnce.Desktop.ViewModels;
 public partial class StudioViewModel : ObservableObject, IDisposable
 {
     public const int PageHome=0,PageLibrary=1,PageAnnotation=2,PageTraining=3,PageModel=4,PageSettings=5;
+    int settingsReturnPage=PageHome;
     readonly BridgeClient bridge=new();
-    readonly AiComponentInstaller aiInstaller=new();
     CancellationTokenSource? aiInstallCancellation;
     [ObservableProperty] string aiStatus="手工标注可离线使用；AI 运行时与模型可按需安装";
     [ObservableProperty] bool aiInstalling;
     [ObservableProperty] double aiInstallProgress;
     [ObservableProperty] string aiInstallPercentText="";
+    [ObservableProperty] string aiInstallStatusText="尚未安装 AI 组件";
+    [ObservableProperty] string aiInstallErrorText="";
+    [ObservableProperty] string aiDownloadSource="ModelScope";
+    [ObservableProperty] string aiComponentsDirectory=AiComponentInstaller.DefaultRoot;
+    public string AiDownloadSourceHint => AiDownloadSource=="GitHub"
+        ? "清单始终先尝试 ModelScope；运行时按 GitHub → ModelScope 回退，权重按官方来源优先。"
+        : "清单始终先尝试 ModelScope；运行时及 SAM / YOLO 权重按 ModelScope → GitHub / 官方源回退。";
+    public string[] AiDownloadSources { get; }=["ModelScope","GitHub"];
+    partial void OnAiDownloadSourceChanged(string value)=>OnPropertyChanged(nameof(AiDownloadSourceHint));
     public IRelayCommand CancelAiInstallCommand { get; }
+    string[] lastSweepConfirmedNames=[];
+    public bool CanUndoSweep=>lastSweepConfirmedNames.Length>0;
     void RefreshAiStatus()=>AiStatus=bridge.SupportsAi?"AI 运行时已启用":"轻量模式 · SAM、训练与评测需安装 AI 组件";
+    void OpenSettings(){settingsReturnPage=Page;Go(PageSettings);}
     void RequireAi()
     {
         if(bridge.SupportsAi)return;
-        Go(PageSettings);
-        throw new InvalidOperationException("请在设置的“AI 组件”中安装运行时；当前仍可离线手工标注、抽帧和创建数据集");
+        OpenSettings();
+        throw new InvalidOperationException("请先安装 AI 组件。手工标注仍可离线使用。");
     }
     [ObservableProperty] string project="";
+    int imageTotal;
     [ObservableProperty] string projectTitle=LabelOnce.Desktop.Branding.ProductName;
     [ObservableProperty] string status="正在连接本地后端…";
     [ObservableProperty] string log="";
@@ -244,7 +257,7 @@ public partial class StudioViewModel : ObservableObject, IDisposable
             foreach(var s in settings.GetProperty("recent").EnumerateArray()){var rp=s.GetString()!;if(Directory.Exists(rp))RecentProjects.Add(new(Path.GetFileName(rp.TrimEnd(Path.DirectorySeparatorChar)),rp));}
             advanced=Dictionary(hello.GetProperty("advanced"));augments=Dictionary(hello.GetProperty("augments"));
             Fill(Models,hello.GetProperty("models"));Fill(SamModels,hello.GetProperty("sam_models"));SelectedModel=Models.FirstOrDefault()??"";SelectedSam=SamModels.FirstOrDefault()??"";
-            var prefs=hello.GetProperty("preferences");Acrylic=!prefs.TryGetProperty("acrylic",out var a)||a.GetBoolean();ShowHomeAtStartup=!prefs.TryGetProperty("show_home",out var homePref)||homePref.GetBoolean();MaterialChanged?.Invoke();Status="就绪 · 打开或新建项目";
+            var prefs=hello.GetProperty("preferences");Acrylic=!prefs.TryGetProperty("acrylic",out var a)||a.GetBoolean();ShowHomeAtStartup=!prefs.TryGetProperty("show_home",out var homePref)||homePref.GetBoolean();AiDownloadSource=prefs.TryGetProperty("ai_download_source",out var sourcePref)&&sourcePref.GetString()=="GitHub"?"GitHub":"ModelScope";AiComponentsDirectory=prefs.TryGetProperty("ai_components_directory",out var componentsPref)&&!string.IsNullOrWhiteSpace(componentsPref.GetString())?componentsPref.GetString()!:AiComponentInstaller.DefaultRoot;MaterialChanged?.Invoke();Status="就绪 · 打开或新建项目";
         });
     }
     public async Task Safe(Func<Task> work)
@@ -256,8 +269,8 @@ public partial class StudioViewModel : ObservableObject, IDisposable
     {
         path=Path.GetFullPath(path);
         if(!await Save())return;
-        var snapshot=await bridge.Call("project.open",new{path});Project=snapshot.GetProperty("project").GetString()!;ProjectTitle=Path.GetFileName(Project);CurrentName="";Dirty=false;videoPath=videoSession=trackingSession=null;drafts.Clear();documentGeneration++;
-        CanvasAction?.Invoke("clear-document");ApplySnapshot(snapshot);Status="项目已打开";HasProject=true;RememberRecent(path);Go(PageLibrary);
+        var snapshot=await bridge.Call("project.open",new{path,include_images=false});Project=snapshot.GetProperty("project").GetString()!;ProjectTitle=Path.GetFileName(Project);CurrentName="";Dirty=false;videoPath=videoSession=trackingSession=null;drafts.Clear();documentGeneration++;
+        CanvasAction?.Invoke("clear-document");lastSweepConfirmedNames=[];OnPropertyChanged(nameof(CanUndoSweep));ApplySnapshot(snapshot,false);Status="项目已打开，正在读取素材…";HasProject=true;RememberRecent(path);Go(PageLibrary);await LoadImagesPaged();
         var workspace=snapshot.GetProperty("workspace");var remembered=Text(workspace,"image");batchId=Text(workspace,"batch");Filter=Text(workspace,"filter","全部素材");Search=Text(workspace,"search");SelectedBatch=Text(workspace,"selected_batch","全部批次");if(!Batches.Contains(SelectedBatch))SelectedBatch="全部批次";SelectedClass=Math.Max(0,Classes.IndexOf(Text(workspace,"class_name")));AnnotationMethod=Text(workspace,"method","手工标注");FilterImages();
         if(batchId.Length>0&&!Batches.Contains(batchId)){batchId="";if(Filter=="当前批次")Filter="全部素材";else FilterImages();}
         if(allImages.Any(x=>x.Name==remembered))await OpenImage(remembered);
@@ -279,8 +292,9 @@ public partial class StudioViewModel : ObservableObject, IDisposable
     }
     public async Task ImportChained()
     {
+        if(!await EnsureProject())return;
         var files=UserDialogs.Files("导入图片和相邻 YOLO 标签","图片|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.webp",true);
-        await ImportChainedFiles(files,true);
+        if(files.Length>0)await ImportChainedFiles(files,true);
     }
     public async Task ImportChainedFiles(string[] files,bool navigate)
     {
@@ -291,15 +305,19 @@ public partial class StudioViewModel : ObservableObject, IDisposable
     }
     public async Task VideoChained()
     {
+        if(!await EnsureProject())return;
         var vpaths=UserDialogs.Files("选择视频","视频|*.mp4;*.avi;*.mov;*.mkv;*.webm");
         if(vpaths.Length==0)return;
-        if(!await EnsureProject())return;
         await OpenVideo(vpaths[0]);
     }
-    void ApplySnapshot(JsonElement s)
+    void ApplySnapshot(JsonElement s,bool replaceImages=true)
     {
         Classes.Clear();foreach(var n in s.GetProperty("classes").EnumerateArray())Classes.Add(n.GetString()!);
-        allImages=s.GetProperty("images").EnumerateArray().Select(i=>new ImageEntry(Text(i,"name"),Text(i,"path"),Text(i,"status"),Text(i,"batch"),SourceDescription(i.GetProperty("metadata")))).ToList();
+        if(replaceImages)
+        {
+            allImages=s.GetProperty("images").EnumerateArray().Select(i=>new ImageEntry(Text(i,"name"),Text(i,"path"),Text(i,"status"),Text(i,"batch"),SourceDescription(i.GetProperty("metadata")))).ToList();
+            imageTotal=allImages.Count;
+        }
         var selection=SelectedBatch;Batches.Clear();Batches.Add("全部批次");foreach(var batch in allImages.Select(i=>i.Batch).Where(b=>!string.IsNullOrEmpty(b)).Distinct())Batches.Add(batch!);SelectedBatch=Batches.Contains(selection)?selection:"全部批次";
         Fill(Models,s.GetProperty("models"));Fill(SamModels,s.GetProperty("sam_models"));Fill(Versions,s.GetProperty("versions"));
         if(!Models.Contains(SelectedModel))SelectedModel=Models.FirstOrDefault()??"";if(!SamModels.Contains(SelectedSam))SelectedSam=SamModels.FirstOrDefault()??"";
@@ -308,9 +326,32 @@ public partial class StudioViewModel : ObservableObject, IDisposable
             GateStatusText=(gate.TryGetProperty("stale",out var staleEl)&&staleEl.GetBoolean())?"上次门禁结果已过期，请重新检查":"上次门禁："+(passedEl.GetBoolean()?"通过":"未通过");
         else GateStatusText="尚未运行门禁检查";
         experiments=s.GetProperty("experiments").EnumerateArray().Select(Dictionary).ToList();Experiments.Clear();foreach(var e in experiments)Experiments.Add(e);
-        var st=s.GetProperty("stats");StatsText=$"{Number(st,"total")} 张素材 · {allImages.Count(i=>i.Status=="pending")} 张待完成 · {Classes.Count} 个类别";FilterImages();
+        var st=s.GetProperty("stats");imageTotal=Number(st,"total");StatsText=$"{imageTotal} 张素材 · {allImages.Count(i=>i.Status=="pending")} 张待完成 · {Classes.Count} 个类别";FilterImages();
     }
-    public async Task Refresh(){if(Project.Length>0)ApplySnapshot(await bridge.Call("project.snapshot",new{project=Project}));}
+    async Task LoadImagesPaged()
+    {
+        string selectedBatch=SelectedBatch;allImages=[];imageTotal=0;Images.Clear();Batches.Clear();Batches.Add("全部批次");
+        const int pageSize=200;int offset=0;
+        while(true)
+        {
+            var page=await bridge.Call("images.list",new{project=Project,offset,limit=pageSize});
+            imageTotal=Number(page,"total");var rows=page.GetProperty("images").EnumerateArray().ToArray();
+            foreach(var i in rows)allImages.Add(new(Text(i,"name"),Text(i,"path"),Text(i,"status"),Text(i,"batch"),SourceDescription(i.GetProperty("metadata"))));
+            if(offset==0)FilterImages();
+            offset+=rows.Length;if(rows.Length==0||offset>=imageTotal)break;
+            await Task.Yield();
+        }
+        foreach(var batch in allImages.Select(i=>i.Batch).Where(b=>!string.IsNullOrEmpty(b)).Distinct())Batches.Add(batch!);
+        SelectedBatch=Batches.Contains(selectedBatch)?selectedBatch:"全部批次";
+        StatsText=$"{imageTotal} 张素材 · {allImages.Count(i=>i.Status=="pending")} 张待完成 · {Classes.Count} 个类别";
+        FilterImages();
+    }
+    public async Task Refresh()
+    {
+        if(Project.Length==0)return;
+        ApplySnapshot(await bridge.Call("project.snapshot",new{project=Project,include_images=false}),false);
+        await LoadImagesPaged();
+    }
     partial void OnFilterChanged(string value)=>FilterImages();
     partial void OnSelectedClassChanged(int value){}
     partial void OnCurvePathChanged(string value)=>RefreshCurve(value);
@@ -420,9 +461,15 @@ public partial class StudioViewModel : ObservableObject, IDisposable
         {
             if(!await Save(true))return;
             await Refresh();
-            // A：批量审队列——自动完成安全样本（空标注为负样本），剩余等待人工确认
-            var sweep=await bridge.Call("review.sweep",new{project=Project,names=ReviewImages.Select(i=>i.Name).ToArray()});
+            // Preview first so the user can see which empty annotations will enter the dataset as negatives.
+            var names=ReviewImages.Select(i=>i.Name).ToArray();
+            var preview=await bridge.Call("review.sweep.preview",new{project=Project,names});
+            var previewCount=preview.GetProperty("confirmed").GetArrayLength();
+            var pendingCount=preview.GetProperty("reviewing").GetArrayLength();
+            if(previewCount>0&&!UserDialogs.Confirm($"将自动确认 {previewCount} 张已保存的空标注图片，作为负样本加入数据集。另有 {pendingCount} 张保留待人工复核。继续？"))return;
+            var sweep=await bridge.Call("review.sweep",new{project=Project,names});
             var confirmedNames=sweep.GetProperty("confirmed").EnumerateArray().Select(e=>e.GetString()!).ToList();
+            lastSweepConfirmedNames=confirmedNames.ToArray();OnPropertyChanged(nameof(CanUndoSweep));
             foreach(var name in confirmedNames){var idx=allImages.FindIndex(x=>x.Name==name);if(idx>=0)allImages[idx]=allImages[idx] with{Status="confirmed"};}
             var reviewing=sweep.GetProperty("reviewing").EnumerateArray().ToList();
             var confirmedCount=confirmedNames.Count;
@@ -434,6 +481,14 @@ public partial class StudioViewModel : ObservableObject, IDisposable
         }
         finally{transitioning=false;}
         if(nextName.Length>0){await OpenImage(nextName);}
+    }
+    public async Task UndoSweepConfirmations()
+    {
+        if(lastSweepConfirmedNames.Length==0||Busy)return;
+        var result=await bridge.Call("review.unconfirm",new{project=Project,names=lastSweepConfirmedNames});
+        int count=result.GetProperty("unconfirmed").GetArrayLength();
+        lastSweepConfirmedNames=[];OnPropertyChanged(nameof(CanUndoSweep));
+        await Refresh();Status=$"已撤销 {count} 张批量确认，标注内容已保留";
     }
     public async Task OpenVideo(string path)
     {
@@ -698,7 +753,8 @@ public partial class StudioViewModel : ObservableObject, IDisposable
             case "video":case "video-choose":case "home-video":await VideoChained();break;
             case "train-page":if(!await Save(resolve:false))return;Go(PageTraining);break;
             case "model-page":if(!await Save(resolve:false))return;Go(PageModel);break;
-            case "settings":if(!await Save(resolve:false))return;Go(PageSettings);break;
+            case "settings":if(!await Save(resolve:false))return;OpenSettings();break;
+            case "settings-back":Go(settingsReturnPage);break;
             case "segment-dataset":
                 if(!await Save())return;var topology=UserDialogs.Form("导出分割数据集",new(){["拆分多连通区域（yes / no）"]="no",["填充孔洞（yes / no）"]="no"},explanation:"默认保留实例与孔洞语义；标准 YOLO 无法表达的形状会阻止导出并列出问题。选择 yes 会明确改变导出拓扑，内部标注保留原形状。");
                 if(topology is not null)await Start("segment_dataset",new(){["split_components"]=topology.Values.First().Equals("yes",StringComparison.OrdinalIgnoreCase),["fill_holes"]=topology.Values.Last().Equals("yes",StringComparison.OrdinalIgnoreCase)});break;
@@ -859,11 +915,13 @@ public partial class StudioViewModel : ObservableObject, IDisposable
             case "force-stop":if(UserDialogs.Confirm("强制结束任务及其子进程？"))await bridge.Call("task.cancel",new{force=true});break;
             case "output":OpenFolder(ActiveRun);break;
             case "project-folder":OpenFolder(Project);break;
-            case "settings-save":await bridge.Call("settings.save",new{settings=new{brand=Brand,logo=LogoPath,sam_imgsz=SamSize},preferences=new{acrylic=Acrylic,show_home=ShowHomeAtStartup}});MaterialChanged?.Invoke();Status="设置已保存";break;
+            case "settings-save":await SavePreferences();MaterialChanged?.Invoke();Status="设置已保存";break;
+            case "undo-review-sweep":await UndoSweepConfirmations();break;
+            case "ai-components-folder":AiComponentsDirectory=UserDialogs.Folder("选择 AI 组件安装目录")??AiComponentsDirectory;break;
             case "logo":LogoPath=UserDialogs.Files("选择应用图标","图片|*.png;*.jpg;*.ico").FirstOrDefault()??LogoPath;break;
             case "ai-install":await InstallAi(false);break;
             case "ai-install-local":await InstallAi(true);break;
-            case "restart":if(Busy)throw new InvalidOperationException("请先停止当前任务");bridge.Dispose();bridge.Start();if(Project.Length>0)await bridge.Call("project.open",new{path=Project});RefreshAiStatus();BackendDown=false;Status="后端已重启；可以重试保存";break;
+            case "restart":if(Busy)throw new InvalidOperationException("请先停止当前任务");bridge.Dispose();bridge.Start();if(Project.Length>0)await bridge.Call("project.open",new{path=Project,include_images=false});RefreshAiStatus();BackendDown=false;Status="后端已重启；可以重试保存";break;
             default:if(action is not null)CanvasAction?.Invoke(action);break;
         }
     });
@@ -877,39 +935,86 @@ public partial class StudioViewModel : ObservableObject, IDisposable
             manifest=UserDialogs.Files("选择 AI 组件清单（与 ZIP 放在同一目录）","组件清单|*.json").FirstOrDefault();
             if(manifest is null)return;
         }
-        var includeWeights=UserDialogs.AiInstallIncludesWeights();
+        // Online install is a one-click path: install the runtime and the verified SAM/YOLO weights.
+        // Keep the optional weights prompt only for offline bundles, where the user may have runtime-only media.
+        var includeWeights=local?UserDialogs.AiInstallIncludesWeights():true;
         if(includeWeights is null)return;
+        try{await SavePreferences();}
+        catch(Exception exc){AiInstallStatusText="设置保存失败";AiInstallErrorText=exc.Message;AiStatus="设置保存失败，请检查组件目录";Status=AiStatus;AppendLog(exc.ToString());return;}
         using var cancellation=new CancellationTokenSource();aiInstallCancellation=cancellation;AiInstalling=true;AiInstallProgress=0;
-        AiInstallPercentText="0%";
+        AiInstallErrorText="";AiInstallPercentText="0%";AiInstallStatusText="读取组件清单";
         try
         {
-            var progress=new Progress<ComponentProgress>(p=>{AiStatus=p.Stage;AiInstallProgress=p.Fraction;AiInstallPercentText=$"{p.Fraction:P0}";});
-            string installed=await aiInstaller.InstallAsync(includeWeights.Value,progress,cancellation.Token,manifest);
+            var progress=new Progress<ComponentProgress>(p=>{AiInstallStatusText=AiProgressTitle(p.Stage);AiInstallProgress=p.Fraction;AiInstallPercentText=AiProgressDetail(p);});
+            string installed=await new AiComponentInstaller(AiComponentsDirectory).InstallAsync(includeWeights.Value,progress,cancellation.Token,manifest,AiDownloadSource);
             if(!await Save()){AiStatus="组件已安装；当前编辑保存失败，保存后重启后端启用";return;}
             bridge.Dispose();bridge.BackendOverride=Path.Combine(installed,"backend","backend.exe");bridge.Start();
             var hello=await bridge.Call("hello");
             Fill(Models,hello.GetProperty("models"));Fill(SamModels,hello.GetProperty("sam_models"));
             SelectedSam=SamModels.FirstOrDefault()??SelectedSam;SelectedModel=Models.FirstOrDefault()??SelectedModel;
-            if(Project.Length>0){await bridge.Call("project.open",new{path=Project});await Refresh();}
+            if(Project.Length>0){await bridge.Call("project.open",new{path=Project,include_images=false});await Refresh();}
             BackendDown=false;RefreshAiStatus();Status="AI 组件已安装";AiInstallPercentText="";
         }
-        catch(OperationCanceledException){AiStatus="安装已取消";Status=AiStatus;AiInstallPercentText="";}
+        catch(OperationCanceledException){AiStatus="已取消";AiInstallErrorText="下载已取消，可再次安装并续传。";Status=AiStatus;AiInstallPercentText="";}
         catch(System.Net.Http.HttpRequestException exc)
         {
-            AiStatus=exc.StatusCode==System.Net.HttpStatusCode.NotFound?"AI 下载包尚未发布；可导入离线清单":"下载失败；请重试或导入离线清单";
+            AiStatus=exc.StatusCode==System.Net.HttpStatusCode.NotFound?"AI 组件尚未发布":"下载失败，可重试或切换来源";
+            AiInstallErrorText=AiStatus;
             Status=AiStatus;AiInstallPercentText="";AppendLog(exc.ToString());
         }
         catch(IOException exc)
         {
-            AiStatus=exc.Message.StartsWith("磁盘空间不足",StringComparison.Ordinal)?exc.Message:"安装失败；请检查空间、驱动或组件文件";
+            AiStatus=exc.Message.StartsWith("磁盘空间不足",StringComparison.Ordinal)?exc.Message:"安装失败，请重试";
+            AiInstallErrorText=exc.Message;
             Status=AiStatus;AiInstallPercentText="";AppendLog(exc.ToString());
         }
-        catch(Exception exc){AiStatus="安装失败；请重试或导入离线清单";Status=AiStatus;AiInstallPercentText="";AppendLog(exc.ToString());}
-        finally{AiInstalling=false;aiInstallCancellation=null;}
+        catch(Exception exc){AiStatus="安装失败，请重试";AiInstallErrorText=exc.Message;Status=AiStatus;AiInstallPercentText="";AppendLog(exc.ToString());}
+        finally{AiInstallStatusText=AiStatus;RefreshAiStatus();AiInstalling=false;aiInstallCancellation=null;}
     }
+    async Task SavePreferences()
+    {
+        AiComponentsDirectory=Path.GetFullPath(AiComponentsDirectory.Trim());
+        await bridge.Call("settings.save",new{settings=new{brand=Brand,logo=LogoPath,sam_imgsz=SamSize},preferences=new{acrylic=Acrylic,show_home=ShowHomeAtStartup,ai_download_source=AiDownloadSource,ai_components_directory=AiComponentsDirectory}});
+    }
+    static string AiProgressTitle(string stage)
+    {
+        const string missingMirror="ModelScope 暂不可用，改用";
+        if(stage.StartsWith(missingMirror,StringComparison.Ordinal))return "当前版本未配置 ModelScope 镜像，正在切换到 "+stage[missingMirror.Length..];
+        if(stage.StartsWith("切换到GitHub下载 ",StringComparison.Ordinal))return "ModelScope 镜像不可用，正在切换到 GitHub";
+        if(stage.StartsWith("切换到官方源下载 ",StringComparison.Ordinal))return "ModelScope 镜像不可用，正在切换到官方源";
+        foreach(string source in new[]{"ModelScope","GitHub","官方源"})
+        {
+            string prefix="从 "+source+" 下载 ";
+            if(stage.StartsWith(prefix,StringComparison.Ordinal))return $"正在从 {source} 下载 {AiAssetTitle(stage[prefix.Length..])}";
+        }
+        if(stage.StartsWith("读取 GitHub 组件清单",StringComparison.Ordinal))return "正在读取组件信息 · GitHub Release";
+        if(stage.StartsWith("读取组件清单",StringComparison.Ordinal))return "正在读取组件信息";
+        if(stage.StartsWith("校验组件",StringComparison.Ordinal))return "正在校验下载文件";
+        if(stage.StartsWith("校验 ",StringComparison.Ordinal))return "正在校验 "+AiAssetTitle(stage[3..]);
+        if(stage.StartsWith("解压 ",StringComparison.Ordinal))return "正在安装 "+AiAssetTitle(stage[3..]);
+        if(stage.StartsWith("检查 AI 后端",StringComparison.Ordinal))return "正在检查 AI 组件";
+        return stage;
+    }
+    static string AiAssetTitle(string asset)
+    {
+        if(asset.Contains("runtime",StringComparison.OrdinalIgnoreCase))return "AI 运行时";
+        if(asset.Contains("sam",StringComparison.OrdinalIgnoreCase))return "SAM 模型";
+        if(asset.Contains("yolo",StringComparison.OrdinalIgnoreCase))return "YOLO 模型";
+        return "AI 组件";
+    }
+    static string AiProgressDetail(ComponentProgress progress)
+    {
+        string text=$"{progress.Fraction:P0}";
+        if(progress.TotalBytes>0)text+=$" · {FormatBytes(progress.ReceivedBytes)} / {FormatBytes(progress.TotalBytes)}";
+        if(progress.BytesPerSecond>0)text+=$" · {FormatBytes((long)progress.BytesPerSecond)}/秒";
+        if(progress.Remaining is TimeSpan eta)text+=$" · 剩余 {FormatEta(eta)}";
+        return text;
+    }
+    static string FormatBytes(long bytes)=>bytes>=1024L*1024*1024?$"{bytes/(1024d*1024*1024):F1} GB":bytes>=1024*1024?$"{bytes/(1024d*1024):F1} MB":$"{bytes/1024d:F0} KB";
+    static string FormatEta(TimeSpan eta)=>eta.TotalHours>=1?$"{(int)eta.TotalHours}:{eta:mm\\:ss}":eta.ToString(@"mm\:ss");
     public async Task Import(string[] paths)
     {
-        if(!await Save())return;var result=await bridge.Call("images.import",new{project=Project,paths});ApplySnapshot(result.GetProperty("snapshot"));var names=result.GetProperty("names");
+        if(!await Save())return;var result=await bridge.Call("images.import",new{project=Project,paths,include_images=false});ApplySnapshot(result.GetProperty("snapshot"),false);await LoadImagesPaged();var names=result.GetProperty("names");
         await CompleteImport(names.EnumerateArray().Select(n=>n.GetString()!).ToArray());
         var report=result.GetProperty("report");var failures=report.GetProperty("failures");
         Status=$"已导入 {names.GetArrayLength()} 张 · 重复 {Number(report,"duplicates")} 张 · 失败 {failures.GetArrayLength()} 张";

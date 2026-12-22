@@ -30,8 +30,11 @@ for _dll in ('LIBBZ2.dll', 'libexpat.dll', 'libssl-3-x64.dll', 'ffi.dll'):
     if os.path.isfile(_path):
         binaries.append((_path, '.'))
 
+# Torch distributed configuration inspects Python source during frozen startup.
+module_collection_mode = {'torch': 'pyz+py'} if _full else {}
 a = Analysis(['backend/backend_launch.py'], pathex=['.'], hiddenimports=hiddenimports,
-    datas=datas, binaries=binaries, runtime_hooks=runtime_hooks, excludes=excludes)
+    datas=datas, binaries=binaries, runtime_hooks=runtime_hooks, excludes=excludes,
+    module_collection_mode=module_collection_mode)
 pyz = PYZ(a.pure)
 # Force the modern VS2022 CRT from System32 into the bundle. PyInstaller otherwise
 # picks the stale conda-env-root copies (msvcp140 14.16 / vcruntime140_1 14.27),

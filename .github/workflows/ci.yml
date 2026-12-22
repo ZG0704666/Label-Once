@@ -198,6 +198,9 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          # This archive is a WPF smoke artifact. Attach the locally verified
+          # lightweight desktop + backend package before publishing to users.
+          draft: true
           generate_release_notes: true
           files: |
             LabelOnce-wpf-win-x64.zip
