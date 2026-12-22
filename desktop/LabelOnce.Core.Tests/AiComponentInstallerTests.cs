@@ -370,8 +370,15 @@ public sealed class AiComponentInstallerTests : IDisposable
         var runtime = Zip("runtime.zip", ("backend/backend.exe", "fake")) with { ModelScopePath = "releases/v1.0.0/runtime.zip" };
         var manifest = Manifest(runtime, modelscopeRepo: "owner/labelonce-ai");
         var requests = new List<string>();
+        bool modelscopeUserAgentMissing = false;
         using var client = new HttpClient(new FakeHandler(request =>
         {
+            if (request.RequestUri!.Host.EndsWith("modelscope.cn", StringComparison.OrdinalIgnoreCase) &&
+                !request.Headers.UserAgent.Any(agent => agent.Product?.Name == "LabelOnce"))
+            {
+                modelscopeUserAgentMissing = true;
+                return new HttpResponseMessage(HttpStatusCode.Forbidden);
+            }
             requests.Add(request.RequestUri!.AbsoluteUri);
             if (requests.Count == 1) return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(File.ReadAllBytes(manifest)) };
             return request.RequestUri.AbsoluteUri.Contains("/api/v1/models/owner/labelonce-ai/repo?", StringComparison.Ordinal)
@@ -381,6 +388,7 @@ public sealed class AiComponentInstallerTests : IDisposable
         await new AiComponentInstaller(Installed, client, (_, _) => Task.CompletedTask).InstallAsync(false);
         Assert.Contains(requests, uri => uri.Contains("FilePath=releases%2Fv1.0.0%2Fruntime.zip", StringComparison.Ordinal));
         Assert.DoesNotContain(requests, uri => uri.Contains("download/v1.0.0/runtime.zip", StringComparison.Ordinal));
+        Assert.False(modelscopeUserAgentMissing);
     }
 
     [Fact]

@@ -191,7 +191,8 @@ public sealed class AiComponentInstaller
             sourceTimeout.CancelAfter(TimeSpan.FromSeconds(15));
             try
             {
-                using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, sourceTimeout.Token);
+                using var request = CreateRequest(uri);
+                using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, sourceTimeout.Token);
                 response.EnsureSuccessStatusCode();
                 if (response.Content.Headers.ContentLength is > 1024 * 1024) throw new InvalidDataException("AI 组件清单过大");
                 await using var stream = await response.Content.ReadAsStreamAsync(sourceTimeout.Token);
@@ -545,7 +546,7 @@ public sealed class AiComponentInstaller
         long received = File.Exists(destination) ? new FileInfo(destination).Length : 0;
         if (received > size) { File.Delete(destination); received = 0; }
         if (received == size) { report(received); return; }
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        using var request = CreateRequest(uri);
         if (received > 0) request.Headers.Range = new RangeHeaderValue(received, null);
         using var inactivity = CancellationTokenSource.CreateLinkedTokenSource(token);
         inactivity.CancelAfter(TimeSpan.FromSeconds(60));
@@ -586,6 +587,13 @@ public sealed class AiComponentInstaller
             report(received);
         }
         if (received != size) throw new IOException("AI 组件下载不完整，请重试");
+    }
+
+    static HttpRequestMessage CreateRequest(Uri uri)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        request.Headers.UserAgent.ParseAdd("LabelOnce/1.0");
+        return request;
     }
 
     static void SafeSegment(string value)

@@ -172,7 +172,7 @@ CI 只验证“代码逻辑与协议”，不验证“模型精度/GPU 性能”
 
 ## 7. 本次构建与 AI 下载验收
 
-Core 自动化回归覆盖运行时清单 ModelScope 优先及 GitHub 回退、运行时资产 ModelScope 优先及 GitHub 回退、模型官方源回退、逐模型仓库与路径、旧离线 ZIP 清单兼容、版本固定 URL、Range 续传、分片/资产大小与 SHA-256 校验；篡改资产会被丢弃且不得激活新运行时，原运行时保持可用。清单限制为 1 MiB，单来源请求超时后继续回退。Python 打包测试覆盖镜像元数据生成、路径拒绝与本地镜像校验工具，不导入 Torch/Ultralytics。
+Core 自动化回归覆盖运行时清单 ModelScope 优先及 GitHub 回退、运行时资产 ModelScope 优先及 GitHub 回退（包括 ModelScope 请求携带 `LabelOnce/1.0` User-Agent）、模型官方源回退、逐模型仓库与路径、旧离线 ZIP 清单兼容、版本固定 URL、Range 续传、分片/资产大小与 SHA-256 校验；篡改资产会被丢弃且不得激活新运行时，原运行时保持可用。清单限制为 1 MiB，单来源请求超时后继续回退。Python 打包测试覆盖镜像元数据生成、路径拒绝与本地镜像校验工具，不导入 Torch/Ultralytics。
 
 发布前检查：
 
