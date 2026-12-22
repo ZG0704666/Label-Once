@@ -256,3 +256,15 @@ def test_supervisor_force_stop_and_broken_event(service,monkeypatch):
     manager.cancel(True);manager.thread.join(15)
     assert not manager.busy and manager.process.poll() is not None
     assert events[-1]['event']=='finished'
+
+
+@pytest.mark.parametrize('mode', ['system', 'light', 'dark'])
+def test_theme_preference_roundtrips_without_changing_project(service, mode):
+    project = service.project.root
+    preferences = dict(theme_mode=mode, acrylic=False, show_home=True, ai_download_source='ModelScope')
+    saved = service.dispatch('settings.save', {'preferences': preferences})
+    hello = service.dispatch('hello', {})
+    assert saved['sam_imgsz'] % 32 == 0
+    assert hello['protocol'] == 1
+    assert hello['preferences'] == preferences
+    assert service.project.root == project

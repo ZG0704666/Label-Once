@@ -80,6 +80,8 @@ public sealed class AnnotationCanvas : FrameworkElement
     public AnnotationCanvas()
     {
         Focusable=true; ClipToBounds=true;
+        Loaded+=(_,_)=>Services.ThemeService.Changed+=InvalidateVisual;
+        Unloaded+=(_,_)=>Services.ThemeService.Changed-=InvalidateVisual;
         InputMethod.SetIsInputMethodEnabled(this,false);
         SizeChanged+=(s,e)=>{View.Resize(ActualWidth,ActualHeight);InvalidateVisual();ViewChanged?.Invoke();};
         LostKeyboardFocus+=(s,e)=>StopNavigation();
@@ -214,7 +216,7 @@ public sealed class AnnotationCanvas : FrameworkElement
     static Point[] Handles(Rect r)=>[r.TopLeft,new(r.Left+r.Width/2,r.Top),r.TopRight,new(r.Right,r.Top+r.Height/2),r.BottomRight,new(r.Left+r.Width/2,r.Bottom),r.BottomLeft,new(r.Left,r.Top+r.Height/2)];
     protected override void OnRender(DrawingContext dc)
     {
-        base.OnRender(dc);dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(16,20,26)),null,new Rect(0,0,ActualWidth,ActualHeight));
+        base.OnRender(dc);dc.DrawRectangle(Services.ThemeService.Brush("CanvasBg"),null,new Rect(0,0,ActualWidth,ActualHeight));
         if(raster is null)
         {
             Text(dc,"打开项目并导入图片，或选择视频",new(32,32),Cyan,16);return;

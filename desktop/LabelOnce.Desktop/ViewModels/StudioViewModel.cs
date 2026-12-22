@@ -15,6 +15,9 @@ public partial class StudioViewModel : ObservableObject, IDisposable
 {
     public const int PageHome=0,PageLibrary=1,PageAnnotation=2,PageTraining=3,PageModel=4,PageSettings=5;
     int settingsReturnPage=PageHome;
+    [ObservableProperty] string themeMode="system";
+    public string[] ThemeModes { get; } = ["system", "light", "dark"];
+    partial void OnThemeModeChanged(string value) => ThemeService.Apply(ThemePreference.Normalize(value));
     readonly BridgeClient bridge=new();
     CancellationTokenSource? aiInstallCancellation;
     [ObservableProperty] string aiStatus="手工标注可离线使用；AI 运行时与模型可按需安装";
@@ -257,7 +260,7 @@ public partial class StudioViewModel : ObservableObject, IDisposable
             foreach(var s in settings.GetProperty("recent").EnumerateArray()){var rp=s.GetString()!;if(Directory.Exists(rp))RecentProjects.Add(new(Path.GetFileName(rp.TrimEnd(Path.DirectorySeparatorChar)),rp));}
             advanced=Dictionary(hello.GetProperty("advanced"));augments=Dictionary(hello.GetProperty("augments"));
             Fill(Models,hello.GetProperty("models"));Fill(SamModels,hello.GetProperty("sam_models"));SelectedModel=Models.FirstOrDefault()??"";SelectedSam=SamModels.FirstOrDefault()??"";
-            var prefs=hello.GetProperty("preferences");Acrylic=!prefs.TryGetProperty("acrylic",out var a)||a.GetBoolean();ShowHomeAtStartup=!prefs.TryGetProperty("show_home",out var homePref)||homePref.GetBoolean();AiDownloadSource=prefs.TryGetProperty("ai_download_source",out var sourcePref)&&sourcePref.GetString()=="GitHub"?"GitHub":"ModelScope";AiComponentsDirectory=prefs.TryGetProperty("ai_components_directory",out var componentsPref)&&!string.IsNullOrWhiteSpace(componentsPref.GetString())?componentsPref.GetString()!:AiComponentInstaller.DefaultRoot;MaterialChanged?.Invoke();Status="就绪 · 打开或新建项目";
+            var prefs=hello.GetProperty("preferences");ThemeMode=ThemePreference.Normalize(prefs.TryGetProperty("theme_mode",out var themePref)&&themePref.ValueKind==JsonValueKind.String?themePref.GetString():null);ThemeService.Apply(ThemeMode);Acrylic=!prefs.TryGetProperty("acrylic",out var a)||a.GetBoolean();ShowHomeAtStartup=!prefs.TryGetProperty("show_home",out var homePref)||homePref.GetBoolean();AiDownloadSource=prefs.TryGetProperty("ai_download_source",out var sourcePref)&&sourcePref.GetString()=="GitHub"?"GitHub":"ModelScope";AiComponentsDirectory=prefs.TryGetProperty("ai_components_directory",out var componentsPref)&&!string.IsNullOrWhiteSpace(componentsPref.GetString())?componentsPref.GetString()!:AiComponentInstaller.DefaultRoot;MaterialChanged?.Invoke();Status="就绪 · 打开或新建项目";
         });
     }
     public async Task Safe(Func<Task> work)
@@ -685,8 +688,7 @@ public partial class StudioViewModel : ObservableObject, IDisposable
         }
         if(summary.TryGetProperty("report",out var report)&&report.ValueKind==JsonValueKind.String)
             message+=$"\n\n报告：{report.GetString()!}";
-        System.Windows.MessageBox.Show(message,"发布门禁",System.Windows.MessageBoxButton.OK,
-            passed?System.Windows.MessageBoxImage.Information:System.Windows.MessageBoxImage.Warning);
+        UserDialogs.Notice(message,"发布门禁");
     }
     async Task ChooseMethod()
     {
@@ -912,7 +914,7 @@ public partial class StudioViewModel : ObservableObject, IDisposable
             case "import-run":{var run=UserDialogs.Folder("导入抽帧或追踪结果，进入复审");if(run is not null)await Start("import_video",new(){["source_run"]=run});break;}
             case "import-current-run":await Start("import_video",new(){["source_run"]=ActiveRun});break;
             case "stop":await bridge.Call("task.cancel",new{force=false});Status="已请求停止，等待后台保存输出";break;
-            case "force-stop":if(UserDialogs.Confirm("强制结束任务及其子进程？"))await bridge.Call("task.cancel",new{force=true});break;
+            case "force-stop":if(UserDialogs.Confirm(new ConfirmationOptions("强制结束任务？","将立即终止当前任务及其子进程。尚未保存的任务输出可能丢失。","强制结束",Dangerous:true)))await bridge.Call("task.cancel",new{force=true});break;
             case "output":OpenFolder(ActiveRun);break;
             case "project-folder":OpenFolder(Project);break;
             case "settings-save":await SavePreferences();MaterialChanged?.Invoke();Status="设置已保存";break;
@@ -974,7 +976,7 @@ public partial class StudioViewModel : ObservableObject, IDisposable
     async Task SavePreferences()
     {
         AiComponentsDirectory=Path.GetFullPath(AiComponentsDirectory.Trim());
-        await bridge.Call("settings.save",new{settings=new{brand=Brand,logo=LogoPath,sam_imgsz=SamSize},preferences=new{acrylic=Acrylic,show_home=ShowHomeAtStartup,ai_download_source=AiDownloadSource,ai_components_directory=AiComponentsDirectory}});
+        await bridge.Call("settings.save",new{settings=new{brand=Brand,logo=LogoPath,sam_imgsz=SamSize},preferences=new{theme_mode=ThemePreference.Normalize(ThemeMode),acrylic=Acrylic,show_home=ShowHomeAtStartup,ai_download_source=AiDownloadSource,ai_components_directory=AiComponentsDirectory}});
     }
     static string AiProgressTitle(string stage)
     {

@@ -9,14 +9,11 @@ public sealed record TrainingEpoch(int Epoch, double BoxLoss, double Map50);
 
 public sealed class TrainingCurve : FrameworkElement
 {
-    private static readonly Pen AxisPen = FreezePen(new Pen(new SolidColorBrush(Color.FromRgb(70, 80, 92)), 1));
-    private static readonly Pen GridPen = FreezePen(new Pen(new SolidColorBrush(Color.FromRgb(55, 65, 75)), 1)
-    {
-        DashStyle = new DashStyle([4, 4], 0)
-    });
-    private static readonly Brush LossBrush = FreezeBrush(255, 177, 86);
-    private static readonly Brush MapBrush = FreezeBrush(66, 217, 234);
-    private static readonly Brush TipBrush = FreezeBrush(20, 27, 34);
+    private static Pen AxisPen => Thin(Services.ThemeService.Brush("Stroke"),1);
+    private static Pen GridPen => new(Services.ThemeService.Brush("Line"),1) { DashStyle=DashStyles.Dash };
+    private static Brush LossBrush => Services.ThemeService.Brush("ChartLoss");
+    private static Brush MapBrush => Services.ThemeService.Brush("Accent");
+    private static Brush TipBrush => Services.ThemeService.Brush("Bg2");
 
     public static readonly DependencyProperty EpochsProperty = DependencyProperty.Register(
         nameof(Epochs),
@@ -38,6 +35,8 @@ public sealed class TrainingCurve : FrameworkElement
     public TrainingCurve()
     {
         Focusable = false;
+        Loaded += (_,_)=>Services.ThemeService.Changed+=InvalidateVisual;
+        Unloaded += (_,_)=>Services.ThemeService.Changed-=InvalidateVisual;
     }
 
     private static Pen FreezePen(Pen pen)
@@ -91,7 +90,7 @@ public sealed class TrainingCurve : FrameworkElement
         base.OnRender(dc);
 
         var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        var dim = FreezeBrush(156, 171, 184);
+        var dim = Services.ThemeService.Brush("TextSecondary");
         var textLoss = CreateText("验证框损失", 12, LossBrush, dpi);
         var textMap = CreateText("mAP50", 12, MapBrush, dpi);
         dc.DrawText(textLoss, new Point(8, 6));

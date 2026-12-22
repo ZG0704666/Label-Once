@@ -3,15 +3,11 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
-using Wpf.Ui.Controls;
 using Button=System.Windows.Controls.Button;
 using CheckBox=System.Windows.Controls.CheckBox;
 using ComboBox=System.Windows.Controls.ComboBox;
 using TextBox=Wpf.Ui.Controls.TextBox;
 using TextBlock=System.Windows.Controls.TextBlock;
-using MessageBoxImage=System.Windows.MessageBoxImage;
-using MessageBox=System.Windows.MessageBox;
-using MessageBoxButton=System.Windows.MessageBoxButton;
 namespace LabelOnce.Desktop.Services;
 
 /// <summary>
@@ -23,16 +19,10 @@ public static class DatasetMergeDialog
     public static Dictionary<string, object>? DatasetSources(
         Func<string, object?, Task<JsonElement>> call, string project, string[] versions, string? activeVersion)
     {
-        var window=new FluentWindow{Title="整合数据集",Width=760,Height=720,WindowStartupLocation=WindowStartupLocation.CenterOwner,
-            Owner=Application.Current.MainWindow,ResizeMode=ResizeMode.CanMinimize,
-            Background=new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(29,35,43)),WindowBackdropType=WindowBackdropType.None};
-        var root=new DockPanel{Margin=new Thickness(18)};
-        var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,12,0,0)};
-        DockPanel.SetDock(buttons,Dock.Bottom);root.Children.Add(buttons);
-        var cancel=new Button{Content="取消",MinWidth=90};cancel.Click+=(_,_)=>window.DialogResult=false;buttons.Children.Add(cancel);
-        var ok=new Button{Content="开始整合",MinWidth=110,Style=(Style)Application.Current.FindResource("Primary")};buttons.Children.Add(ok);
-
-        var panel=new StackPanel();root.Children.Add(new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        var window=new DialogShell("整合数据集",760);
+        var panel=new StackPanel();window.Body.Content=panel;
+        var ok=window.AddAction("开始整合",()=>{},primary:true);
+        window.AddAction("取消",()=>window.DialogResult=false,cancel:true);
         panel.Children.Add(new TextBlock{Text="多来源智能整合：默认包含本项目素材（复选框可取消）；所有来源原有 train/val/test 划分作废，统一按比例与随机种子重新划分；同一图片按 SHA256 自动去重；类别按名称映射，只追加、既有 ID 永不位移；缺标签图片作为空标注负样本收录；基准集黑名单命中与其同组近邻固定进验证集；先预览确认，再原子写入新版本并自动激活。",
             TextWrapping=TextWrapping.Wrap,Margin=new Thickness(3,0,3,12)});
 
@@ -41,8 +31,8 @@ public static class DatasetMergeDialog
         var list=new System.Windows.Controls.ListBox{ItemsSource=shown,MinHeight=110};
         panel.Children.Add(list);
 
-        var sourceButtons=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,8,0,0)};
-        Button SourceButton(string content)=>new(){Content=content,Margin=new Thickness(0,0,8,0),Padding=new Thickness(10,4,10,4)};
+        var sourceButtons=new LabelOnce.Desktop.Controls.ActionPanel{Margin=new Thickness(0,8,0,0)};
+        Button SourceButton(string content)=>new(){Content=content};
         void AddSource(Dictionary<string,object> spec,string label)
         {
             specs.Add(spec);
@@ -58,13 +48,13 @@ public static class DatasetMergeDialog
                 var info=await call("dataset.merge.external_versions",new{external=folder});
                 string[] available=info.TryGetProperty("versions",out var vs)
                     ?vs.EnumerateArray().Select(v=>v.GetString()!).ToArray():new string[0];
-                if(available.Length==0){MessageBox.Show("该项目还没有任何数据集版本；请先在原项目创建并激活。","整合数据集");return;}
+                if(available.Length==0){UserDialogs.Notice("该项目还没有任何数据集版本；请先在原项目创建并激活。","整合数据集");return;}
                 string? active=info.TryGetProperty("active",out var av)&&av.ValueKind==JsonValueKind.String?av.GetString():null;
                 var picked=Pick("选择要并入的数据集版本",available,active);
                 if(picked is null)return;
                 AddSource(new Dictionary<string,object>{["kind"]="cross_project",["path"]=folder,["version"]=picked},
                     $"其它项目 {System.IO.Path.GetFileName(folder.TrimEnd(System.IO.Path.DirectorySeparatorChar))}");
-            }catch(Exception exc){MessageBox.Show(exc.Message,"整合数据集",MessageBoxButton.OK,MessageBoxImage.Warning);}
+            }catch(Exception exc){UserDialogs.Notice(exc.Message,"整合数据集");}
         };
         var external=SourceButton("外部 YOLO 目录…");
         external.Click+=(_,_)=>{
@@ -75,7 +65,7 @@ public static class DatasetMergeDialog
         var internalVersion=SourceButton("本项目已有版本…");
         internalVersion.Click+=(_,_)=>{
             var remaining=versions.Where(v=>specs.All(s=>!string.Equals(s.GetValueOrDefault("version") as string,v,System.StringComparison.OrdinalIgnoreCase))).ToArray();
-            if(remaining.Length==0){MessageBox.Show("项目内版本均已登记，无需重复添加。","整合数据集");return;}
+            if(remaining.Length==0){UserDialogs.Notice("项目内版本均已登记，无需重复添加。","整合数据集");return;}
             var picked=Pick("选择要并入的本项目版本",remaining,activeVersion);
             if(picked is null)return;
             AddSource(new Dictionary<string,object>{["kind"]="version",["version"]=picked},"项目版本");
@@ -89,13 +79,13 @@ public static class DatasetMergeDialog
         panel.Children.Add(sourceButtons);
 
         panel.Children.Add(new TextBlock{Text="训练比例",Margin=new Thickness(3,16,3,2)});
-        var ratioTrain=new TextBox{Text="0.8"};
+        var ratioTrain=new TextBox{Text="0.8"};panel.Children.Add(ratioTrain);
         panel.Children.Add(new TextBlock{Text="验证比例",Margin=new Thickness(3,8,3,2)});
-        var ratioVal=new TextBox{Text="0.2"};
+        var ratioVal=new TextBox{Text="0.2"};panel.Children.Add(ratioVal);
         panel.Children.Add(new TextBlock{Text="测试比例（默认 0，只分训练与验证）",Margin=new Thickness(3,8,3,2)});
-        var ratioTest=new TextBox{Text="0"};
+        var ratioTest=new TextBox{Text="0"};panel.Children.Add(ratioTest);
         panel.Children.Add(new TextBlock{Text="随机种子",Margin=new Thickness(3,8,3,2)});
-        var seed=new TextBox{Text="42"};
+        var seed=new TextBox{Text="42"};panel.Children.Add(seed);
         panel.Children.Add(new TextBlock{Text="同名冲突取舍（同名不同内容的图片保留哪一份）",Margin=new Thickness(3,12,3,2)});
         var dedup=new ComboBox{ItemsSource=new[]{"先登记优先","后加入优先"},SelectedIndex=1};
         var keepSegment=new CheckBox{Content="保留多边形行（>5 字段标签）",IsChecked=true,Margin=new Thickness(3,12,0,0)};
@@ -141,9 +131,9 @@ public static class DatasetMergeDialog
         };
         ok.Click+=(_,_)=>{
             try{okSpec=BuildSpec();window.DialogResult=true;}
-            catch(Exception exc){MessageBox.Show(exc.Message,"整合数据集",MessageBoxButton.OK,MessageBoxImage.Warning);}
+            catch(Exception exc){UserDialogs.Notice(exc.Message,"整合数据集");}
         };
-        window.Content=root;
+
         return window.ShowDialog()==true?okSpec:null;
     }
 
@@ -167,17 +157,12 @@ public static class DatasetMergeDialog
 
     static string? Pick(string title,IReadOnlyList<string> names,string? selected)
     {
-        var window=new FluentWindow{Title=title,Width=460,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,Owner=Application.Current.MainWindow,
-            Background=new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(29,35,43))};
-        var panel=new StackPanel{Margin=new Thickness(24)};
-        panel.Children.Add(new TextBlock{Text="选择数据集版本",Margin=new Thickness(0,0,0,12)});
-        var combo=new ComboBox{ItemsSource=names,SelectedIndex=Math.Max(0,IndexOf(names,selected)),MinHeight=36};panel.Children.Add(combo);
+        var window=new DialogShell(title,460);
+        var combo=new ComboBox{ItemsSource=names,SelectedIndex=Math.Max(0,IndexOf(names,selected)),MinHeight=32};
+        window.Body.Content=combo;
         string? result=null;
-        var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,12,0,0)};
-        var cancel=new Button{Content="取消",IsCancel=true};cancel.Click+=(_,_)=>window.DialogResult=false;actions.Children.Add(cancel);
-        var ok=new Button{Content="确认",IsDefault=true,Style=(Style)Application.Current.FindResource("Primary"),Margin=new Thickness(8,0,0,0)};
-        ok.Click+=(_,_)=>{result=combo.SelectedItem as string;window.DialogResult=true;};actions.Children.Add(ok);panel.Children.Add(actions);
-        window.Content=panel;
+        window.AddAction("确认版本",()=>{result=combo.SelectedItem as string;window.DialogResult=true;},primary:true,defaultAction:true);
+        window.AddAction("取消",()=>window.DialogResult=false,cancel:true);
         return window.ShowDialog()==true?result:null;
         static int IndexOf(IReadOnlyList<string> names,string? selected)
         {
