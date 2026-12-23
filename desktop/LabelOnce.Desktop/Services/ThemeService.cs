@@ -25,12 +25,12 @@ public static class ThemeService
         palette = new ResourceDictionary { Source = new Uri($"pack://application:,,,/LabelOnce;component/Themes/{(IsDark ? "Dark" : "Light")}.xaml") };
         if (highContrast)
         {
-            foreach (var name in new[] { "Bg0", "Bg1", "Bg2", "Bg3", "Card", "Button", "ButtonPressed", "DisabledBg", "CanvasBg" })
+            foreach (var name in new[] { "Bg0", "Bg1", "Bg2", "Bg3", "Card", "Button", "ButtonPressed", "DisabledBg", "CanvasBg", "IslandBg", "HeroChip", "HeroGradient" })
                 palette[name] = SystemColors.WindowBrush;
-            foreach (var name in new[] { "TextPrimary", "TextSecondary", "Warning", "ChartLoss" })
+            foreach (var name in new[] { "TextPrimary", "TextSecondary", "Warning", "ChartLoss", "HeroText" })
                 palette[name] = SystemColors.WindowTextBrush;
-            foreach (var name in new[] { "Stroke", "Line" }) palette[name] = SystemColors.ActiveBorderBrush;
-            foreach (var name in new[] { "Accent", "AccentHover", "AccentPressed", "Selection", "ButtonHover", "Danger", "DangerHover" })
+            foreach (var name in new[] { "Stroke", "Line", "ControlBorder", "IslandBorder", "HeroBorder" }) palette[name] = SystemColors.ActiveBorderBrush;
+            foreach (var name in new[] { "Accent", "AccentHover", "AccentPressed", "Selection", "ButtonHover", "Danger", "DangerHover", "DangerPressed" })
                 palette[name] = SystemColors.HighlightBrush;
             foreach (var name in new[] { "OnAccent", "OnDanger" }) palette[name] = SystemColors.HighlightTextBrush;
             palette["DisabledText"] = SystemColors.GrayTextBrush;

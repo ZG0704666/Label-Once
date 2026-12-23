@@ -1,27 +1,41 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <SolidColorBrush x:Key="Bg0" Color="#202020"/>
-  <SolidColorBrush x:Key="Bg1" Color="#252525"/>
-  <SolidColorBrush x:Key="Bg2" Color="#2B2B2B"/>
-  <SolidColorBrush x:Key="Bg3" Color="#333333"/>
-  <SolidColorBrush x:Key="Card" Color="#2B2B2B"/>
-  <SolidColorBrush x:Key="Stroke" Color="#555555"/>
-  <SolidColorBrush x:Key="Line" Color="#444444"/>
-  <SolidColorBrush x:Key="TextPrimary" Color="#F5F5F5"/>
-  <SolidColorBrush x:Key="TextSecondary" Color="#BDBDBD"/>
-  <SolidColorBrush x:Key="Accent" Color="#42D9EA"/>
-  <SolidColorBrush x:Key="AccentHover" Color="#70E3EF"/>
-  <SolidColorBrush x:Key="AccentPressed" Color="#28B8C9"/>
-  <SolidColorBrush x:Key="OnAccent" Color="#092024"/>
-  <SolidColorBrush x:Key="Button" Color="#363636"/>
-  <SolidColorBrush x:Key="ButtonHover" Color="#454545"/>
-  <SolidColorBrush x:Key="ButtonPressed" Color="#303030"/>
-  <SolidColorBrush x:Key="DisabledBg" Color="#303030"/>
-  <SolidColorBrush x:Key="DisabledText" Color="#969696"/>
-  <SolidColorBrush x:Key="Selection" Color="#214D54"/>
-  <SolidColorBrush x:Key="Danger" Color="#FFB4AB"/>
-  <SolidColorBrush x:Key="DangerHover" Color="#FFD0CA"/>
-  <SolidColorBrush x:Key="OnDanger" Color="#3B0905"/>
-  <SolidColorBrush x:Key="Warning" Color="#F5CA80"/>
-  <SolidColorBrush x:Key="CanvasBg" Color="#181818"/>
+  <!-- Aligned with X-AnyLabeling dark palette (primary #0A84FF, neutrals #1C1C1E / #2C2C2E). -->
+  <SolidColorBrush x:Key="Bg0" Color="#1C1C1E"/>
+  <SolidColorBrush x:Key="Bg1" Color="#202022"/>
+  <SolidColorBrush x:Key="Bg2" Color="#2C2C2E"/>
+  <SolidColorBrush x:Key="Bg3" Color="#353538"/>
+  <SolidColorBrush x:Key="Card" Color="#2C2C2E"/>
+  <SolidColorBrush x:Key="Stroke" Color="#56565C"/>
+  <SolidColorBrush x:Key="Line" Color="#3A3A3C"/>
+  <SolidColorBrush x:Key="ControlBorder" Color="#74747E"/>
+  <SolidColorBrush x:Key="TextPrimary" Color="#F5F5F7"/>
+  <SolidColorBrush x:Key="TextSecondary" Color="#B8B8BE"/>
+  <SolidColorBrush x:Key="Accent" Color="#0A84FF"/>
+  <SolidColorBrush x:Key="AccentHover" Color="#409CFF"/>
+  <SolidColorBrush x:Key="AccentPressed" Color="#0071E3"/>
+  <SolidColorBrush x:Key="OnAccent" Color="#06131F"/>
+  <SolidColorBrush x:Key="Button" Color="#3A3A3C"/>
+  <SolidColorBrush x:Key="ButtonHover" Color="#48484A"/>
+  <SolidColorBrush x:Key="ButtonPressed" Color="#2C2C2E"/>
+  <SolidColorBrush x:Key="DisabledBg" Color="#2E2E30"/>
+  <SolidColorBrush x:Key="DisabledText" Color="#8E8E93"/>
+  <SolidColorBrush x:Key="Selection" Color="#143A66"/>
+  <SolidColorBrush x:Key="Danger" Color="#FF453A"/>
+  <SolidColorBrush x:Key="DangerHover" Color="#FF6961"/>
+  <SolidColorBrush x:Key="DangerPressed" Color="#D9362C"/>
+  <SolidColorBrush x:Key="OnDanger" Color="#1A0503"/>
+  <SolidColorBrush x:Key="Warning" Color="#FF9F0A"/>
+  <SolidColorBrush x:Key="CanvasBg" Color="#111113"/>
   <SolidColorBrush x:Key="ChartLoss" Color="#FFB156"/>
+  <SolidColorBrush x:Key="IslandBg" Color="#333336"/>
+  <SolidColorBrush x:Key="IslandBorder" Color="#5A5A60"/>
+  <!-- Deep cyan -> sky -> lavender hero gradient inspired by the saturated reference, tuned for white text. -->
+  <LinearGradientBrush x:Key="HeroGradient" StartPoint="0,0" EndPoint="1,1">
+    <GradientStop Color="#0E6F88" Offset="0"/>
+    <GradientStop Color="#2154A4" Offset="0.5"/>
+    <GradientStop Color="#5548A6" Offset="1"/>
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="HeroText" Color="#F7FAFF"/>
+  <SolidColorBrush x:Key="HeroChip" Color="#26000000"/>
+  <SolidColorBrush x:Key="HeroBorder" Color="#40FFFFFF"/>
 </ResourceDictionary>

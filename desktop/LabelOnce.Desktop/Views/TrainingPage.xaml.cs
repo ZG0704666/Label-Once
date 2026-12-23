@@ -1,21 +1,48 @@
+using System.ComponentModel;
 using System.Windows;
+using System.Windows.Threading;
+using LabelOnce.Desktop.ViewModels;
+
 namespace LabelOnce.Desktop.Views;
+
 public partial class TrainingPage : StudioPage
 {
-    bool results,narrow; double parametersWidth=320;
-    public TrainingPage()=>InitializeComponent();
+    StudioViewModel? vm;
+    bool results;
+    public TrainingPage()
+    {
+        InitializeComponent();
+        DataContextChanged+=(_,_)=>Attach(DataContext as StudioViewModel);
+    }
+    void Attach(StudioViewModel? model)
+    {
+        if(ReferenceEquals(vm,model))return;
+        if(vm is not null)vm.PropertyChanged-=OnViewModelChanged;
+        vm=model;
+        if(vm is null)return;
+        vm.PropertyChanged+=OnViewModelChanged;
+        SetResults(vm.TrainingRunning);
+    }
+    void OnViewModelChanged(object? sender,PropertyChangedEventArgs e)
+    {
+        if(vm is null)return;
+        if(e.PropertyName==nameof(StudioViewModel.TrainingRunning)&&vm.TrainingRunning)SetResults(true);
+        else if(e.PropertyName==nameof(StudioViewModel.Project)&&!vm.Busy)SetResults(false);
+    }
+    void SetResults(bool show)
+    {
+        results=show;
+        ConfigView.Visibility=show?Visibility.Collapsed:Visibility.Visible;
+        ResultsView.Visibility=show?Visibility.Visible:Visibility.Collapsed;
+        if(show&&vm is { Busy:false }&&ExperimentList.SelectedIndex<0&&ExperimentList.Items.Count>0)
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{if(results&&ExperimentList.SelectedIndex<0&&ExperimentList.Items.Count>0)ExperimentList.SelectedIndex=0;}));
+    }
+    void ShowResults(object sender,RoutedEventArgs e){SetResults(true);if(vm is { Busy:false }&&ExperimentList.SelectedIndex<0&&ExperimentList.Items.Count>0)ExperimentList.SelectedIndex=0;}
+    void ShowConfig(object sender,RoutedEventArgs e)=>SetResults(false);
+    void VersionMenu(object sender,RoutedEventArgs e)=>ProjectMenu(sender,e);
     public override void ApplyLayout(double width,double height)
     {
-        bool next=width<900;
-        if(next&&!narrow&&ParametersColumn.ActualWidth>0)parametersWidth=ParametersColumn.ActualWidth;
-        narrow=next;
-        ParametersColumn.Width=narrow?new GridLength(results?0:1,GridUnitType.Star):new GridLength(parametersWidth);
-        TrainingSplitterColumn.Width=new GridLength(narrow?0:8);
-        ParametersPane.Visibility=narrow&&results?Visibility.Collapsed:Visibility.Visible;
-        ResultsPane.Visibility=narrow&&!results?Visibility.Collapsed:Visibility.Visible;
-        var grid=(System.Windows.Controls.Grid)ResultsPane.Parent;
-        grid.ColumnDefinitions[2].Width=narrow?new GridLength(results?1:0,GridUnitType.Star):new GridLength(1,GridUnitType.Star);
-        TrainingSplitter.Visibility=narrow?Visibility.Collapsed:Visibility.Visible;
+        var margin=width<700?new Thickness(12,12,12,16):new Thickness(24,20,24,24);
+        ConfigBody.Margin=margin;ResultsBody.Margin=margin;ChartHost.Height=width<700?280:360;
     }
-    void ToggleTrainingPane(object sender,RoutedEventArgs e){results=!results;ApplyLayout(Host?.ActualWidth??ActualWidth,ActualHeight);}
 }

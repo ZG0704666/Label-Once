@@ -143,13 +143,19 @@ public partial class StudioViewModel : ObservableObject, IDisposable
     [ObservableProperty] string viewStatus="适配";
     [ObservableProperty] string currentSourcePath=LabelOnce.Desktop.Branding.ProductName;
     public Func<Task<bool>> ResolveCandidate { get; set; }=()=>Task.FromResult(true);
+    public bool HasEpochMetrics=>EpochMetrics.Count>0;
+    public bool HasCurveImage=>CurveImage is not null;
+    partial void OnEpochMetricsChanged(IReadOnlyList<TrainingEpoch> value)=>OnPropertyChanged(nameof(HasEpochMetrics));
+    partial void OnCurveImageChanged(BitmapSource? value)=>OnPropertyChanged(nameof(HasCurveImage));
     public double DisplayProgress=>Busy?Progress:ReviewTotal==0?0:(double)ReviewCompleted/ReviewTotal;
     IEnumerable<ImageEntry> ReviewImages=>allImages.Where(i=>SelectedBatch=="全部批次"?(Filter!="当前批次"||batchId is null||batchId.Length==0||i.Batch==batchId):i.Batch==SelectedBatch);
     public int ReviewTotal=>ReviewImages.Count(i=>i.Status!="rejected");
     public int ReviewCompleted=>ReviewImages.Count(i=>i.Status=="confirmed"&&!(i.Name==CurrentName&&Dirty));
+    public string ReviewProgressText=>ReviewTotal==0?"暂无待复核图片":$"批次已复核 {ReviewCompleted} / {ReviewTotal}";
+    public string CurrentImageTitle=>CurrentName.Length>0?CurrentName:"未选择图片";
     public string ProgressText=>Busy?$"{Status} · {Progress:P0}":SamWorking?"SAM 正在更新轮廓…":$"批次复核 · {ReviewCompleted} / {ReviewTotal}";
     public bool ProgressIndeterminate=>SamWorking&&!Busy;
-    void NotifyProgress(){OnPropertyChanged(nameof(DisplayProgress));OnPropertyChanged(nameof(ProgressText));OnPropertyChanged(nameof(ProgressIndeterminate));}
+    void NotifyProgress(){OnPropertyChanged(nameof(DisplayProgress));OnPropertyChanged(nameof(ProgressText));OnPropertyChanged(nameof(ProgressIndeterminate));OnPropertyChanged(nameof(ReviewProgressText));}
     partial void OnBusyChanged(bool value){NotifyProgress();OnPropertyChanged(nameof(VideoDetail));OnPropertyChanged(nameof(VideoStartText));OnPropertyChanged(nameof(VideoStartEnabled));}
     partial void OnProgressChanged(double value)=>NotifyProgress();
     partial void OnStatusChanged(string value)=>NotifyProgress();
@@ -161,7 +167,11 @@ public partial class StudioViewModel : ObservableObject, IDisposable
     [ObservableProperty] bool showHomeAtStartup=true;
     public ObservableCollection<ImageEntry> Images { get; }=[];
     public ObservableCollection<string> Classes { get; }=[];
+    public ObservableCollection<ClassEntry> ClassEntries { get; }=[];
     public ObservableCollection<ObjectEntry> Objects { get; }=[];
+    public bool HasExperiments=>Experiments.Count>0;
+    public string ExperimentsHeader=>$"实验记录 · {Experiments.Count}";
+    public event Action? ClassVisibilityChanged;
     public ObservableCollection<string> Models { get; }=[];
     public ObservableCollection<string> SamModels { get; }=[];
     public ObservableCollection<string> Versions { get; }=[];
@@ -203,7 +213,7 @@ public partial class StudioViewModel : ObservableObject, IDisposable
     }
     static string SourceDescription(JsonElement m)=>Text(m,"video") is {Length:>0} video?$" · {Path.GetFileName(video)} · 原帧 {Number(m,"frame")} · {Text(m,"timestamp")} s":"";
     partial void OnSelectedBatchChanged(string value)=>FilterImages();
-    partial void OnCurrentNameChanged(string value)=>OnPropertyChanged(nameof(CurrentPosition));
+    partial void OnCurrentNameChanged(string value){OnPropertyChanged(nameof(CurrentPosition));OnPropertyChanged(nameof(CurrentImageTitle));}
     public string[] Devices { get; }=["0","cpu","0,1"];
     public string[] PredictModes { get; }=["image","batch","video"];
     public string[] Formats { get; }=["torchscript"];
@@ -234,7 +244,8 @@ public partial class StudioViewModel : ObservableObject, IDisposable
     partial void OnAnnotationMethodChanged(string value){OnPropertyChanged(nameof(SamToolsVisibility));}
     public string[] AnnotationMethods { get; }=["手工标注","SAM 辅助"];
     public string SaveState=>Saving?"保存中…":Dirty?"待保存 · 待复核":"已保存";
-    public string ConfirmLabel=>GetBoxes().Count==0?"确认无目标":"完成";
+    public string ConfirmLabel=>"完成（F）";
+    [ObservableProperty] bool trainingRunning;
     partial void OnDirtyChanged(bool value){OnPropertyChanged(nameof(SaveState));NotifyProgress();if(value&&videoPath is null&&CurrentName.Length>0)StartAutosave();else autosaveTimer.Stop();}
     partial void OnSavingChanged(bool value)=>OnPropertyChanged(nameof(SaveState));
     partial void OnSearchChanged(string value)=>FilterImages();
@@ -248,7 +259,24 @@ public partial class StudioViewModel : ObservableObject, IDisposable
         ActionCommand=new AsyncRelayCommand<string>(RunAction);
         CancelAiInstallCommand=new RelayCommand(()=>aiInstallCancellation?.Cancel());
         bridge.Event+=OnEvent;bridge.Log+=AppendLog;
-        bridge.Faulted+=message=>{Busy=false;starting=false;BackendDown=true;VideoState="idle";earlyEvents.Clear();Status="后端进程已退出，当前标注已保留。请到“更多”菜单选择“重启后端”，或打开设置页恢复；详情："+message;};
+        bridge.Faulted+=message=>{Busy=false;TrainingRunning=false;starting=false;BackendDown=true;VideoState="idle";earlyEvents.Clear();Status="后端进程已退出，当前标注已保留。请到“更多”菜单选择“重启后端”，或打开设置页恢复；详情："+message;};
+        Classes.CollectionChanged+=(_,_)=>SyncClassEntries();
+        Experiments.CollectionChanged+=(_,_) =>{OnPropertyChanged(nameof(HasExperiments));OnPropertyChanged(nameof(ExperimentsHeader));};
+        SyncClassEntries();
+    }
+    public void ReportUiIssue(string message)=>AppendLog(message);
+    void SyncClassEntries()
+    {
+        var visibility=ClassEntries.ToDictionary(c=>c.Name,c=>c.Visible);
+        ClassEntries.Clear();
+        for(int i=0;i<Classes.Count;i++)
+        {
+            var entry=new ClassEntry(i,Classes[i],ClassPalette.Brush(i),ClassPalette.Fill(i,80),!visibility.TryGetValue(Classes[i],out var visible)||visible);
+            entry.PropertyChanged+=(_,e)=>{if(e.PropertyName!=nameof(ClassEntry.Visible))return;SyncObjects();ClassVisibilityChanged?.Invoke();};
+            ClassEntries.Add(entry);
+        }
+        ClassVisibilityChanged?.Invoke();
+        SyncObjects();
     }
     public async Task Initialize()
     {
@@ -374,7 +402,7 @@ public partial class StudioViewModel : ObservableObject, IDisposable
         Dirty=true;if(videoPath is null)StartAutosave();SyncObjects();OnPropertyChanged(nameof(ConfirmLabel));NotifyProgress();
     }
     public void InvalidateSamRequests(){documentGeneration++;promptRevision++;queuedSam=null;}
-    public void SyncObjects(){Objects.Clear();var boxes=GetBoxes();for(int i=0;i<boxes.Count;i++){var b=boxes[i];Objects.Add(new(i,b.TargetId,b.ClassId<Classes.Count?Classes[b.ClassId]:$"class_{b.ClassId}",b.Origin));}}
+    public void SyncObjects(){Objects.Clear();var hidden=ClassEntries.Where(c=>!c.Visible).Select(c=>c.Index).ToHashSet();var boxes=GetBoxes();for(int i=0;i<boxes.Count;i++){var b=boxes[i];Objects.Add(new(i,b.TargetId,b.ClassId<Classes.Count?Classes[b.ClassId]:$"class_{b.ClassId}",b.Origin,ClassPalette.Brush(b.ClassId),!hidden.Contains(b.ClassId)));}}
     public async Task<bool> Save(bool confirm=false,bool resolve=true)
     {
         if(Saving)return false;
@@ -462,28 +490,19 @@ public partial class StudioViewModel : ObservableObject, IDisposable
         transitioning=true;string nextName="";
         try
         {
+            // F / “完成（F）” always confirms the current page (an empty page is a valid negative sample)
+            // and advances to the next pending page without an extra prompt.
             if(!await Save(true))return;
             await Refresh();
-            // Preview first so the user can see which empty annotations will enter the dataset as negatives.
-            var names=ReviewImages.Select(i=>i.Name).ToArray();
-            var preview=await bridge.Call("review.sweep.preview",new{project=Project,names});
-            var previewCount=preview.GetProperty("confirmed").GetArrayLength();
-            var pendingCount=preview.GetProperty("reviewing").GetArrayLength();
-            if(previewCount>0&&!UserDialogs.Confirm($"将自动确认 {previewCount} 张已保存的空标注图片，作为负样本加入数据集。另有 {pendingCount} 张保留待人工复核。继续？"))return;
-            var sweep=await bridge.Call("review.sweep",new{project=Project,names});
-            var confirmedNames=sweep.GetProperty("confirmed").EnumerateArray().Select(e=>e.GetString()!).ToList();
-            lastSweepConfirmedNames=confirmedNames.ToArray();OnPropertyChanged(nameof(CanUndoSweep));
-            foreach(var name in confirmedNames){var idx=allImages.FindIndex(x=>x.Name==name);if(idx>=0)allImages[idx]=allImages[idx] with{Status="confirmed"};}
-            var reviewing=sweep.GetProperty("reviewing").EnumerateArray().ToList();
-            var confirmedCount=confirmedNames.Count;
-            nextName=ReviewImages.FirstOrDefault(i=>i.Status is "pending" or "legacy")?.Name??"";
-            if(reviewing.Count>0)Status=$"已确认并扫过 {confirmedCount} 张，待人工确认 {reviewing.Count} 张{(nextName.Length>0?"（已跳到下一张待确认）":"")}";
-            else if(nextName.Length>0)Status="已确认，已跳到下一张待确认";
+            var list=ReviewImages.ToList();int index=list.FindIndex(i=>i.Name==CurrentName);
+            var next=list.Skip(index+1).Concat(index>=0?list.Take(index):Enumerable.Empty<ImageEntry>()).FirstOrDefault(i=>i.Status is "pending" or "legacy");
+            nextName=next?.Name??"";
+            if(nextName.Length>0)Status="已完成，进入下一张待完成";
             else if(ReviewTotal>0)Status="本批次复核完成";
-            else Status=confirmedCount>0?$"已确认并扫过 {confirmedCount} 张，批次内无待确认样本":"当前图片已确认";
+            else Status="当前图片已完成";
         }
         finally{transitioning=false;}
-        if(nextName.Length>0){await OpenImage(nextName);}
+        if(nextName.Length>0)await OpenImage(nextName);
     }
     public async Task UndoSweepConfirmations()
     {
@@ -584,7 +603,7 @@ public partial class StudioViewModel : ObservableObject, IDisposable
     {
         if(kind is "sam" or "tracking" or "train" or "predict" or "evaluate" or "export" or "gate")RequireAi();
         if(Busy||SamWorking)throw new InvalidOperationException("已有任务运行，请等待当前 SAM 请求结束");
-        starting=true;Busy=true;Progress=0;taskKind=kind;taskSucceeded=false;importedNames=[];firstProblem=null;
+        starting=true;Busy=true;TrainingRunning=kind=="train";Progress=0;taskKind=kind;taskSucceeded=false;importedNames=[];firstProblem=null;
         progressMarks.Clear();
         if(kind!="import_video"){VideoProgressFrame=0;VideoProgressTotal=0;} // 回填复用跟踪进度，不把帧计数打回 0
         if(kind=="train"){CurvePath="";CurveImage=null;EpochMetrics=[];}
@@ -592,7 +611,7 @@ public partial class StudioViewModel : ObservableObject, IDisposable
         {
             var task=await bridge.Call("task.start",new{project=Project,kind,options=options??[]});ActiveRun=Text(task,"run");trackingSession=Text(task,"session");Status=kind=="import_video"?"跟踪已完成 · 正在把结果回填到已有图片…":"任务运行中："+kind;
         }
-        catch{Busy=false;throw;}
+        catch{Busy=false;TrainingRunning=false;throw;}
         finally{starting=false;}
         foreach(var e in earlyEvents.ToArray())OnEvent(e);earlyEvents.Clear();
     }
@@ -634,7 +653,7 @@ public partial class StudioViewModel : ObservableObject, IDisposable
             if(taskKind=="dataset"&&r.TryGetProperty("version",out var createdVersion))SelectedVersion=createdVersion.GetString()!;
             if(taskKind=="gate")ShowGateResult(r);
         }
-        if(kind=="finished"){Busy=false;_=Safe(FinishTask);}
+        if(kind=="finished"){Busy=false;TrainingRunning=false;_=Safe(FinishTask);}
         AppendLog(e.ToString());
     }
     async Task FinishTask()
@@ -802,6 +821,7 @@ public partial class StudioViewModel : ObservableObject, IDisposable
                     if(blocked.Count>0)question+= $"。跳过 {blocked.Count} 张问题图片：{string.Join("，",blocked.Select(i=>i.name).Take(6))}{(blocked.Count>6?"…":"")}";
                     if(!UserDialogs.Confirm(question+"？"))return;
                     await bridge.Call("review.confirm",new{project=Project,names=acceptedNames});
+                    lastSweepConfirmedNames=acceptedNames;OnPropertyChanged(nameof(CanUndoSweep));
                     await Refresh();
                     nextName=ReviewImages.FirstOrDefault(i=>i.Status is "pending" or "legacy")?.Name??"";
                     Status=$"已批量接受 {acceptedNames.Length} 张";
@@ -1034,7 +1054,7 @@ public partial class StudioViewModel : ObservableObject, IDisposable
     }
     public void ShowExperiment(int index)
     {
-        if(index<0||index>=experiments.Count)return;var e=experiments[index];ResultJson=JsonSerializer.Serialize(e,new JsonSerializerOptions{WriteIndented=true});CurvePath=Path.Combine(e["output"].ToString()!,"results.png");
+        if(index<0||index>=experiments.Count)return;var e=experiments[index];ResultJson=JsonSerializer.Serialize(e,new JsonSerializerOptions{WriteIndented=true});if(!Busy)EpochMetrics=[];CurvePath=Path.Combine(e["output"].ToString()!,"results.png");
     }
     public void CompareExperiments(int[] indices)
     {

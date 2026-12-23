@@ -28,7 +28,6 @@ public class StudioPage : UserControl
     protected void TrashImages(object sender,RoutedEventArgs e)=>Host?.TrashImages(sender,e);
     protected void TransferImages(object sender,RoutedEventArgs e)=>Host?.TransferImages(sender,e);
     protected void ToggleSidebar(object sender,RoutedEventArgs e)=>Host?.ToggleSidebar(sender,e);
-    protected void ToggleFocus(object sender,RoutedEventArgs e)=>Host?.ToggleFocus(sender,e);
     protected void ToggleLogs(object sender,RoutedEventArgs e)=>Host?.ToggleLogs(sender,e);
     protected void ToggleAnnotationSettings(object sender,RoutedEventArgs e)=>Host?.ToggleAnnotationSettings(sender,e);
     protected void AnnotateDoubleClick(object sender,MouseButtonEventArgs e)=>Host?.AnnotateDoubleClick(sender,e);

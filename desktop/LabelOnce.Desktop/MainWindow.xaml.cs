@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using LabelOnce.Desktop.ViewModels;
 using Wpf.Ui.Controls;
 using Microsoft.Win32;
@@ -25,41 +26,56 @@ public partial class MainWindow : FluentWindow
     internal GridSplitter SidebarSplitter => (GridSplitter)AnnotationPage.FindName("SidebarSplitter");
     internal Expander AiAdvancedSettings => (Expander)SettingsPage.FindName("AiAdvancedSettings");
     internal Grid AnnotationWorkspace => (Grid)AnnotationPage.FindName("AnnotationWorkspace");
-    bool syncing,focus,manualSidebar,closing;
-    bool confirmingCandidate;
+    bool syncing, closing, confirmingCandidate;
+    bool? sidebarOverride;
+    bool islandTransient, toastTimerInitialized;
+    bool materialScheduled, backdropUnavailable;
     DateTime lastEscape;
-    double sidebarWidth=280;
+    double sidebarWidth=280, layoutWidth;
+    DispatcherTimer? toastTimer;
     public MainWindow():this(true) { }
     public MainWindow(bool openCommandLineProject,bool initializeBackend=true)
     {
         InitializeComponent();DataContext=vm;LibraryCanvas.ReadOnly=true;
         RegisterName("Canvas",Canvas);RegisterName("ToolDraw",AnnotationPage.FindName("ToolDraw")!);RegisterName("ToolPolygon",AnnotationPage.FindName("ToolPolygon")!);RegisterName("ToolSelect",AnnotationPage.FindName("ToolSelect")!);RegisterName("ToolSamPositive",AnnotationPage.FindName("ToolSamPositive")!);RegisterName("ToolSamNegative",AnnotationPage.FindName("ToolSamNegative")!);RegisterName("ToolSamBox",AnnotationPage.FindName("ToolSamBox")!);RegisterName("LibraryCanvas",LibraryCanvas);RegisterName("VideoBar",VideoBar);RegisterName("ObjectList",ObjectList);RegisterName("ClassList",ClassList);RegisterName("AnnotationFiles",AnnotationFiles);RegisterName("LibraryFiles",LibraryFiles);RegisterName("ExperimentList",ExperimentList);RegisterName("SidebarColumn",SidebarColumn);RegisterName("SidebarSplitterColumn",SidebarSplitterColumn);RegisterName("Sidebar",Sidebar);RegisterName("SidebarSplitter",SidebarSplitter);RegisterName("AiAdvancedSettings",AiAdvancedSettings);RegisterName("AnnotationWorkspace",AnnotationWorkspace);
+        toastTimer=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromSeconds(3)};
+        toastTimer.Tick+=(s,e)=>{toastTimer.Stop();islandTransient=false;if(!vm.Busy&&!vm.SamWorking&&!vm.BackendDown&&!IsErrorStatus(vm.Status))StatusIsland.Visibility=Visibility.Collapsed;};
+        toastTimerInitialized=true;
         ShowPage(vm.Page);
         vm.ResolveCandidate=ResolveCandidate;
         Canvas.CandidateReady+=candidate=>{ _ = vm.Safe(async()=>{ await ConfirmCandidate(); }); };
         PreviewKeyDown+=WindowKeyDown;
         vm.GetBoxes=()=>Canvas.Boxes.Select(b=>b.Copy()).ToList();vm.GetNextId=()=>Canvas.NextTargetId;vm.GetSamLabel=()=>Canvas.Mode=="sam-negative"?0:1;Canvas.SamStateChanged+=(state,infer)=>_=vm.Safe(()=>vm.SetSamState(state,infer));Canvas.NewTarget+=vm.NewSamTarget;Canvas.ModeChanged+=mode=>{if(mode.StartsWith("sam")||mode=="roi")vm.AnnotationMethod="SAM 辅助";UpdateToolStates(mode);};UpdateToolStates(Canvas.Mode);
+        vm.ClassVisibilityChanged+=SyncClassVisibility;
         vm.DocumentChanged+=doc=>
         {
             syncing=true;
             vm.CurrentSourcePath=doc.Source;
-            try{Canvas.Classes=LibraryCanvas.Classes=vm.Classes.ToArray();Canvas.Load(doc.Path,doc.Source,doc.Width,doc.Height,doc.Orientation,doc.Boxes,doc.Video);LibraryCanvas.Load(doc.Path,doc.Source,doc.Width,doc.Height,doc.Orientation,doc.Boxes,doc.Video);}
+            try{SyncClassVisibility();Canvas.Load(doc.Path,doc.Source,doc.Width,doc.Height,doc.Orientation,doc.Boxes,doc.Video);LibraryCanvas.Load(doc.Path,doc.Source,doc.Width,doc.Height,doc.Orientation,doc.Boxes,doc.Video);}
             finally{syncing=false;}
             VideoBar.Visibility=doc.Video?Visibility.Visible:Visibility.Collapsed;
             UpdateReadOnly();
         };
-        vm.CanvasAction+=CanvasAction;vm.PageRequested+=ShowPage;vm.MaterialChanged+=ApplyMaterial;
-        vm.PropertyChanged+=(s,e)=>{if(e.PropertyName is nameof(vm.Busy) or nameof(vm.VideoState) or nameof(vm.Saving))UpdateReadOnly();if(e.PropertyName==nameof(vm.AnnotationMethod)){if(vm.AnnotationMethod=="SAM 辅助"&&!Canvas.Mode.StartsWith("sam")&&Canvas.Mode!="roi")_=vm.Safe(()=>ChangeMode("sam-point"));else if(vm.AnnotationMethod!="SAM 辅助"&&(Canvas.Mode.StartsWith("sam")||Canvas.Mode=="roi"))_=vm.Safe(()=>ChangeMode("select"));}if(e.PropertyName==nameof(vm.Brand))Title=vm.Brand;if(e.PropertyName==nameof(vm.LogoPath))ApplyLogo();};
+        vm.CanvasAction+=CanvasAction;vm.PageRequested+=ShowPage;vm.MaterialChanged+=ScheduleMaterial;
+        vm.PropertyChanged+=(s,e)=>
+        {
+            if(e.PropertyName is nameof(vm.Busy) or nameof(vm.VideoState) or nameof(vm.Saving))UpdateReadOnly();
+            if(e.PropertyName==nameof(vm.AnnotationMethod)){if(vm.AnnotationMethod=="SAM 辅助"&&!Canvas.Mode.StartsWith("sam")&&Canvas.Mode!="roi")_=vm.Safe(()=>ChangeMode("sam-point"));else if(vm.AnnotationMethod!="SAM 辅助"&&(Canvas.Mode.StartsWith("sam")||Canvas.Mode=="roi"))_=vm.Safe(()=>ChangeMode("select"));}
+            if(e.PropertyName is nameof(vm.Status) or nameof(vm.Busy) or nameof(vm.SamWorking) or nameof(vm.ProgressText) or nameof(vm.BackendDown))UpdateIsland();
+            if(e.PropertyName==nameof(vm.Brand))Title=vm.Brand;
+            if(e.PropertyName==nameof(vm.LogoPath))ApplyLogo();
+        };
         Canvas.Changed+=()=>{if(!syncing)vm.AnnotationChanged();};
         Canvas.EditStarted+=vm.InvalidateSamRequests;
         Canvas.SelectionChanged+=()=>{if(syncing)return;syncing=true;try{ObjectList.SelectedIndex=Canvas.Selected;}finally{syncing=false;}};
-        Canvas.Navigate+=step=>_=vm.Safe(()=>vm.Navigate(step));Canvas.Confirm+=()=>_=vm.Safe(vm.Confirm);
+        Canvas.Navigate+=step=>_=vm.Safe(()=>vm.Navigate(step));Canvas.Confirm+=()=>_=vm.Safe(vm.ConfirmNext);
         Canvas.ViewChanged+=()=>vm.ViewStatus=Canvas.View.IsFit?"适配":"手动";
-        Loaded+=async(s,e)=>{ApplyMaterial();if(!initializeBackend)return;await vm.Initialize();var args=Environment.GetCommandLineArgs();if(openCommandLineProject&&args.Length>1&&Directory.Exists(args[1]))await vm.Safe(()=>vm.OpenProject(args[1]));else if(!vm.ShowHomeAtStartup)vm.Go(StudioViewModel.PageLibrary);};
+        SourceInitialized+=(s,e)=>ScheduleMaterial();
+        Loaded+=async(s,e)=>{ScheduleMaterial();if(!initializeBackend)return;await vm.Initialize();var args=Environment.GetCommandLineArgs();if(openCommandLineProject&&args.Length>1&&Directory.Exists(args[1]))await vm.Safe(()=>vm.OpenProject(args[1]));else if(!vm.ShowHomeAtStartup)vm.Go(StudioViewModel.PageLibrary);};
         SizeChanged+=(s,e)=>UpdateLayoutMode();Deactivated+=(s,e)=>Canvas.StopNavigation();Closing+=OnClosing;
         SystemEvents.UserPreferenceChanged+=SystemPreferenceChanged;
-        Services.ThemeService.Changed+=ApplyMaterial;
-        Closed+=(_,_)=>{SystemEvents.UserPreferenceChanged-=SystemPreferenceChanged;Services.ThemeService.Changed-=ApplyMaterial;};
+        Services.ThemeService.Changed+=ScheduleMaterial;
+        Closed+=(_,_)=>{SystemEvents.UserPreferenceChanged-=SystemPreferenceChanged;Services.ThemeService.Changed-=ScheduleMaterial;vm.ClassVisibilityChanged-=SyncClassVisibility;toastTimer?.Stop();};
     }
     void UpdateToolStates(string mode)
     {
@@ -73,13 +89,20 @@ public partial class MainWindow : FluentWindow
                 System.Windows.Automation.AutomationProperties.SetItemStatus(button,selected?"当前工具":"");
             }
         }
-    }    void UpdateReadOnly(){Canvas.ReadOnly=vm.Saving||(vm.Busy&&vm.VideoState!="paused");if(vm.Busy)Canvas.StopNavigation();}
+    }
+    void SyncClassVisibility()
+    {
+        if(Canvas is null||LibraryCanvas is null)return;
+        var hidden=vm.ClassEntries.Where(c=>!c.Visible).Select(c=>c.Index).ToArray();
+        Canvas.Classes=LibraryCanvas.Classes=vm.Classes.ToArray();
+        Canvas.SetHiddenClasses(hidden);LibraryCanvas.SetHiddenClasses(hidden);
+        Canvas.InvalidateVisual();LibraryCanvas.InvalidateVisual();
+    }
+    void UpdateReadOnly(){Canvas.ReadOnly=vm.Saving||(vm.Busy&&vm.VideoState!="paused");if(vm.Busy)Canvas.StopNavigation();}
     void ShowPage(int page)
     {
         Canvas.StopNavigation();var pages=new FrameworkElement[]{HomePage,LibraryPage,AnnotationPage,TrainingPage,ModelPage,SettingsPage};
         for(int i=0;i<pages.Length;i++)pages[i].Visibility=i==page?Visibility.Visible:Visibility.Collapsed;
-        ProjectToolbar.Visibility=page==StudioViewModel.PageAnnotation||page==StudioViewModel.PageHome||page==StudioViewModel.PageSettings||focus?Visibility.Collapsed:Visibility.Visible;
-        ProjectToolbarRow.Height=new GridLength(page==StudioViewModel.PageAnnotation||page==StudioViewModel.PageHome||page==StudioViewModel.PageSettings||focus?0:40);
         if(page==StudioViewModel.PageAnnotation)Canvas.Refocus();UpdateLayoutMode();
     }
     void CanvasAction(string action)
@@ -104,13 +127,67 @@ public partial class MainWindow : FluentWindow
             default:_=vm.Safe(()=>ChangeMode(action));break;
         }
     }
-    void ApplyMaterial()
+    // Background materials are applied only after the window handle exists and never on the
+    // theme-change call stack. Some Windows/compositor combinations reject FluentWindow
+    // backdrop updates with "DependencyObject is not the context of this Freezable"; a failed
+    // update must never crash the app, so fall back to the solid theme background.
+    void ScheduleMaterial()
     {
-        using var key=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-        bool transparency=Convert.ToInt32(key?.GetValue("EnableTransparency",1))!=0;
-        bool enabled=vm.Acrylic&&transparency&&!SystemParameters.HighContrast&&Environment.OSVersion.Version.Build>=22000;
-        WindowBackdropType=enabled?WindowBackdropType.Mica:WindowBackdropType.None;
-        SetResourceReference(BackgroundProperty,"Bg0");
+        if(materialScheduled)return;
+        materialScheduled=true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{materialScheduled=false;ApplyMaterialSafe();}));
+    }
+    void ApplyMaterialSafe()
+    {
+        if(!IsLoaded||PresentationSource.FromVisual(this) is null)return;
+        try
+        {
+            bool enabled=false;
+            if(!backdropUnavailable)
+            {
+                using var key=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+                bool transparency=Convert.ToInt32(key?.GetValue("EnableTransparency",1))!=0;
+                enabled=vm.Acrylic&&transparency&&!SystemParameters.HighContrast&&Environment.OSVersion.Version.Build>=22000;
+            }
+            var target=enabled?WindowBackdropType.Mica:WindowBackdropType.None;
+            if(WindowBackdropType!=target)WindowBackdropType=target;
+        }
+        catch(Exception exc)
+        {
+            backdropUnavailable=true;
+            try{if(WindowBackdropType!=WindowBackdropType.None)WindowBackdropType=WindowBackdropType.None;}
+            catch(Exception fallbackExc){vm.ReportUiIssue("窗口背景回退失败："+fallbackExc.Message);}
+            vm.ReportUiIssue("窗口背景材质不可用，已回退为纯色："+exc.Message);
+        }
+        try{SetResourceReference(BackgroundProperty,"Bg0");}
+        catch(Exception exc){vm.ReportUiIssue("窗口背景资源更新失败："+exc.Message);}
+    }
+    static bool IsErrorStatus(string status)=>status.Contains("失败")||status.Contains("错误")||status.Contains("无法")||status.Contains("未响应")||status.Contains("退出")||status.Contains("异常")||status.Contains("阻止")||status.Contains("不能")||status.Contains("不足")||status.Contains("请先")||status.Contains("没有找到");
+    static bool IsQuietStatus(string status)=>status.Contains("草稿已自动保存")||status.StartsWith("已打开图片",StringComparison.Ordinal)||status.Contains("帧 · 同视频保留视角")||status=="视频关键帧草稿已保存";
+    void UpdateIsland()
+    {
+        if(StatusIsland is null||!toastTimerInitialized||toastTimer is null)return;
+        bool working=vm.Busy||vm.SamWorking;
+        bool error=!working&&(vm.BackendDown||IsErrorStatus(vm.Status));
+        bool idle=string.IsNullOrWhiteSpace(vm.Status)||vm.Status.StartsWith("就绪",StringComparison.Ordinal)||IsQuietStatus(vm.Status);
+        if(working){toastTimer.Stop();islandTransient=false;ConfigureIsland(true,false);return;}
+        if(error){toastTimer.Stop();islandTransient=false;ConfigureIsland(false,true);return;}
+        if(idle){toastTimer.Stop();islandTransient=false;StatusIsland.Visibility=Visibility.Collapsed;return;}
+        if(islandTransient&&StatusIsland.Visibility==Visibility.Visible&&IslandTitle.Text==vm.Status){toastTimer.Stop();toastTimer.Start();return;}
+        islandTransient=true;ConfigureIsland(false,false);toastTimer.Stop();toastTimer.Start();
+    }
+    void ConfigureIsland(bool working,bool error)
+    {
+        StatusIsland.Visibility=Visibility.Visible;
+        string title=working?(string.IsNullOrWhiteSpace(vm.Status)?"正在处理…":vm.Status):vm.Status;
+        IslandTitle.Text=title;IslandTitle.ToolTip=title;
+        IslandProgress.Visibility=working?Visibility.Visible:Visibility.Collapsed;
+        IslandPercent.Visibility=vm.Busy?Visibility.Visible:Visibility.Collapsed;
+        IslandPercent.Text=$"{vm.Progress:P0}";
+        IslandStop.Visibility=vm.Busy?Visibility.Visible:Visibility.Collapsed;
+        IslandRestart.Visibility=!working&&error&&vm.BackendDown?Visibility.Visible:Visibility.Collapsed;
+        IslandLogs.Visibility=working||error?Visibility.Visible:Visibility.Collapsed;
+        IslandDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,error&&!working?"Warning":"Accent");
     }
     void SystemPreferenceChanged(object sender,UserPreferenceChangedEventArgs e) => Dispatcher.BeginInvoke(()=>Services.ThemeService.Apply(vm.ThemeMode));
     void UpdateLayoutMode()
@@ -120,14 +197,19 @@ public partial class MainWindow : FluentWindow
     void ApplyLayoutMode(double width,double height)
     {
         if(HomePage is null)return;
+        layoutWidth=width;
+        bool annotation=vm.Page==StudioViewModel.PageAnnotation;
         bool compact=width<1200;
-        NavigationColumn.Width=new GridLength(compact?64:184);
+        bool rail=annotation||compact;
+        NavigationColumn.Width=new GridLength(annotation?60:compact?64:184);
         var buttons=new[]{NavHome,NavLibrary,NavAnnotation,NavTraining,NavModel,NavSettings};
         var labels=new[]{NavHomeLabel,NavLibraryLabel,NavAnnotationLabel,NavTrainingLabel,NavModelLabel,NavSettingsLabel};
-        for(int i=0;i<buttons.Length;i++){buttons[i].Tag=vm.Page==i?"selected":"";labels[i].Visibility=compact?Visibility.Collapsed:Visibility.Visible;}
+        for(int i=0;i<buttons.Length;i++){buttons[i].Tag=vm.Page==i?"selected":"";labels[i].Visibility=rail?Visibility.Collapsed:Visibility.Visible;}
+        ProjectSwitcherLabel.Visibility=rail?Visibility.Collapsed:Visibility.Visible;
         foreach(var page in new Views.StudioPage[]{HomePage,LibraryPage,AnnotationPage,TrainingPage,ModelPage,SettingsPage})page.ApplyLayout(width,height);
-        LogsRow.MaxHeight=Math.Max(64,height*.45);
+        LogsPanel.MaxHeight=Math.Max(160,Math.Min(360,height*.55));
         UpdateSidebar(width);
+        UpdateIsland();
     }
     async Task ChangeMode(string mode)
     {
@@ -150,11 +232,11 @@ public partial class MainWindow : FluentWindow
             if (vm.Objects.Count > 0 && className.Length > 0)
             {
                 // 已有对象时默认用当前选中的类别；新的首个对象/空项目才询问类别。
-                var id = await vm.EnsureClass(className);Canvas.Classes=vm.Classes.ToArray();Canvas.CommitCandidate(id);vm.Status=$"已用 {className} 标注（侧栏可改类别）";return true;
+                var id = await vm.EnsureClass(className);Canvas.CommitCandidate(id);vm.Status=$"已用 {className} 标注（侧栏可改类别）";return true;
             }
             var name=Services.UserDialogs.AnnotationCategory(vm.Classes,className);
             if(name is null)return false;
-            var createdId=await vm.EnsureClass(name);Canvas.Classes=vm.Classes.ToArray();Canvas.CommitCandidate(createdId);return true;
+            var createdId=await vm.EnsureClass(name);Canvas.CommitCandidate(createdId);return true;
         }
         finally{confirmingCandidate=false;Canvas.IsHitTestVisible=true;Canvas.Refocus();}
     }
@@ -217,22 +299,24 @@ public partial class MainWindow : FluentWindow
     }
     void UpdateSidebar(double? availableWidth=null)
     {
-        double width=availableWidth??ActualWidth;
-        bool show=!focus&&(width>=1200||manualSidebar);
+        double width=availableWidth??(ActualWidth>0?ActualWidth:layoutWidth);
+        bool annotation=vm.Page==StudioViewModel.PageAnnotation;
+        bool show=annotation&&(sidebarOverride??width>=1200);
         if(!show&&SidebarColumn.ActualWidth>0)sidebarWidth=SidebarColumn.ActualWidth;
-        SidebarColumn.Width=show?new GridLength(Math.Min(sidebarWidth,Math.Max(160,width*.35))):new GridLength(0);SidebarSplitterColumn.Width=new GridLength(show?6:0);
+        double nav=NavigationColumn.Width.IsAbsolute?NavigationColumn.Width.Value:0;
+        double content=Math.Max(0,width-nav);
+        double target=Math.Min(sidebarWidth,Math.Max(200,content*.5));
+        SidebarColumn.Width=show?new GridLength(target):new GridLength(0);
+        SidebarSplitterColumn.Width=new GridLength(show?6:0);
         Sidebar.Visibility=SidebarSplitter.Visibility=show?Visibility.Visible:Visibility.Collapsed;
     }
     internal void ToggleSidebar(object sender,RoutedEventArgs e)
     {
-        if(Sidebar.Visibility==Visibility.Visible){focus=true;manualSidebar=false;}else{focus=false;manualSidebar=true;}UpdateSidebar();
+        sidebarOverride=Sidebar.Visibility!=Visibility.Visible;UpdateSidebar();Canvas.Refocus();
     }
-    internal void ToggleFocus(object sender,RoutedEventArgs e){focus=!focus;ProjectToolbar.Visibility=focus||vm.Page is StudioViewModel.PageAnnotation or StudioViewModel.PageHome or StudioViewModel.PageSettings?Visibility.Collapsed:Visibility.Visible;ProjectToolbarRow.Height=new GridLength(focus||vm.Page is StudioViewModel.PageAnnotation or StudioViewModel.PageHome or StudioViewModel.PageSettings?0:40);UpdateSidebar();Canvas.Refocus();}
     internal void ToggleLogs(object sender,RoutedEventArgs e)
     {
-        bool open=LogsPanel.Visibility!=Visibility.Visible;
-        LogsPanel.Visibility=LogSplitter.Visibility=open?Visibility.Visible:Visibility.Collapsed;
-        LogsRow.Height=new GridLength(open?Math.Min(180,ActualHeight*.35):0);LogSplitterRow.Height=new GridLength(open?4:0);
+        LogsPanel.Visibility=LogsPanel.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible;
     }
     internal async void ToggleAnnotationSettings(object sender,RoutedEventArgs e)=>await vm.RunAction("settings");
     void ProjectMenu(object sender,RoutedEventArgs e){if(sender is System.Windows.Controls.Button button&&button.ContextMenu is { } menu){menu.DataContext=vm;menu.PlacementTarget=button;menu.IsOpen=true;}}
@@ -244,7 +328,7 @@ public partial class MainWindow : FluentWindow
     }
     internal async void AnnotateDoubleClick(object sender,MouseButtonEventArgs e)=>await vm.RunAction("annotation");
     internal void ClassSelection(object sender,SelectionChangedEventArgs e){if(Canvas is not null)Canvas.ClassId=Math.Max(0,vm.SelectedClass);}
-    internal void ObjectSelection(object sender,SelectionChangedEventArgs e){if(!syncing&&ObjectList.SelectedItem is ObjectEntry item)Canvas.Select(item.Index);}
+    internal void ObjectSelection(object sender,SelectionChangedEventArgs e){if(!syncing&&ObjectList.SelectedItem is ObjectEntry item&&item.Visible)Canvas.Select(item.Index);}
     internal async void TrashImages(object sender,RoutedEventArgs e)=>await vm.Safe(()=>vm.Trash(LibraryFiles.SelectedItems.Cast<ImageEntry>().Select(i=>i.Name).ToArray()));
     internal async void TransferImages(object sender,RoutedEventArgs e)=>await vm.Safe(()=>vm.Transfer(LibraryFiles.SelectedItems.Cast<ImageEntry>().Select(i=>i.Name).ToArray(),(sender as FrameworkElement)?.Tag?.ToString()=="move"));
     internal void ExperimentSelection(object sender,SelectionChangedEventArgs e)=>vm.ShowExperiment(ExperimentList.SelectedIndex);

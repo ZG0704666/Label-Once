@@ -1,27 +1,88 @@
 <ui:FluentWindow x:Class="LabelOnce.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml" xmlns:local="clr-namespace:LabelOnce.Desktop.Controls" xmlns:views="clr-namespace:LabelOnce.Desktop.Views" Title="{Binding ProjectTitle}" Width="1440" Height="900" MinWidth="620" MinHeight="340" WindowStartupLocation="CenterScreen" WindowBackdropType="None" ExtendsContentIntoTitleBar="True" WindowCornerPreference="Round" Background="{DynamicResource Bg0}" Foreground="{DynamicResource TextPrimary}" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" UseLayoutRounding="True" SnapsToDevicePixels="True" AllowDrop="True" Drop="WindowDrop" DragOver="WindowDragOver">
-<Grid Background="{DynamicResource Bg0}"><Grid.RowDefinitions><RowDefinition Height="40"/><RowDefinition Height="*"/><RowDefinition x:Name="LogSplitterRow" Height="0"/><RowDefinition x:Name="LogsRow" Height="0"/><RowDefinition Height="28"/></Grid.RowDefinitions>
-<ui:TitleBar Title="{Binding ProjectTitle}" ToolTip="{Binding CurrentSourcePath}" ShowMaximize="True"/>
-<Grid Grid.Row="1"><Grid.ColumnDefinitions><ColumnDefinition x:Name="NavigationColumn" Width="184"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Background="{DynamicResource Bg1}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0" Padding="8"><DockPanel>
-<StackPanel DockPanel.Dock="Bottom"><Button x:Name="NavSettings" Style="{StaticResource Navigation}" Command="{Binding ActionCommand}" CommandParameter="settings" ToolTip="设置" AutomationProperties.Name="设置" Margin="0,0,0,4"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="16" Width="20"/><TextBlock x:Name="NavSettingsLabel" Text="设置" Margin="12,0,0,0"/></StackPanel></Button></StackPanel>
-<ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><Image Source="/logo.png" Width="32" Height="32" HorizontalAlignment="Left" Margin="12,4,0,20"/><Button x:Name="NavHome" Style="{StaticResource Navigation}" Command="{Binding ActionCommand}" CommandParameter="home" ToolTip="主页" AutomationProperties.Name="主页" Margin="0,0,0,4"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE80F;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="16" Width="20"/><TextBlock x:Name="NavHomeLabel" Text="主页" Margin="12,0,0,0"/></StackPanel></Button><Button x:Name="NavLibrary" Style="{StaticResource Navigation}" Command="{Binding ActionCommand}" CommandParameter="library" ToolTip="素材库" AutomationProperties.Name="素材库" Margin="0,0,0,4"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8F1;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="16" Width="20"/><TextBlock x:Name="NavLibraryLabel" Text="素材库" Margin="12,0,0,0"/></StackPanel></Button><Button x:Name="NavAnnotation" Style="{StaticResource Navigation}" Command="{Binding ActionCommand}" CommandParameter="annotation" ToolTip="标注" AutomationProperties.Name="标注" Margin="0,0,0,4"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE70F;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="16" Width="20"/><TextBlock x:Name="NavAnnotationLabel" Text="标注" Margin="12,0,0,0"/></StackPanel></Button><Button x:Name="NavTraining" Style="{StaticResource Navigation}" Command="{Binding ActionCommand}" CommandParameter="train-page" ToolTip="训练" AutomationProperties.Name="训练" Margin="0,0,0,4"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE9D9;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="16" Width="20"/><TextBlock x:Name="NavTrainingLabel" Text="训练" Margin="12,0,0,0"/></StackPanel></Button><Button x:Name="NavModel" Style="{StaticResource Navigation}" Command="{Binding ActionCommand}" CommandParameter="model-page" ToolTip="模型" AutomationProperties.Name="模型" Margin="0,0,0,4"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE898;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="16" Width="20"/><TextBlock x:Name="NavModelLabel" Text="模型" Margin="12,0,0,0"/></StackPanel></Button></StackPanel></ScrollViewer>
-</DockPanel></Border>
-<Grid Grid.Column="1"><Grid.RowDefinitions><RowDefinition x:Name="ProjectToolbarRow" Height="40"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-<DockPanel x:Name="ProjectToolbar" Margin="16,0"><local:ActionPanel DockPanel.Dock="Left"><Button Content="项目" Style="{StaticResource Quiet}" Click="ProjectMenu"><Button.ContextMenu><ContextMenu><MenuItem Header="打开项目" Command="{Binding ActionCommand}" CommandParameter="open"/><MenuItem Header="新建项目" Command="{Binding ActionCommand}" CommandParameter="new"/><MenuItem Header="打开视频" Command="{Binding ActionCommand}" CommandParameter="home-video"/><MenuItem Header="项目目录" Command="{Binding ActionCommand}" CommandParameter="project-folder" IsEnabled="{Binding HasProject}"/></ContextMenu></Button.ContextMenu></Button></local:ActionPanel>
-<local:ActionPanel DockPanel.Dock="Right"><Button Content="停止" Command="{Binding ActionCommand}" CommandParameter="stop" Visibility="{Binding Busy,Converter={StaticResource BoolVisibility}}"/><Button Content="输出" Style="{StaticResource Quiet}" Command="{Binding ActionCommand}" CommandParameter="output"/><Button Content="日志" Style="{StaticResource Quiet}" Click="ToggleLogs"/></local:ActionPanel>
-<TextBlock Text="{Binding StatsText}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSecondary}" Margin="12,0"/></DockPanel>
-<Grid Grid.Row="1" x:Name="PageHost">
-<views:HomePage x:Name="HomePage" Visibility="Visible"/>
-<views:LibraryPage x:Name="LibraryPage" Visibility="Collapsed"/>
-<views:AnnotationPage x:Name="AnnotationPage" Visibility="Collapsed"/>
-<views:TrainingPage x:Name="TrainingPage" Visibility="Collapsed"/>
-<views:ModelPage x:Name="ModelPage" Visibility="Collapsed"/>
-<views:SettingsPage x:Name="SettingsPage" Visibility="Collapsed"/>
-</Grid></Grid></Grid>
-<GridSplitter x:Name="LogSplitter" Grid.Row="2" Height="4" HorizontalAlignment="Stretch" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Background="{DynamicResource Line}" Visibility="Collapsed"/>
-<Border x:Name="LogsPanel" Grid.Row="3" Visibility="Collapsed" Background="{DynamicResource Bg2}" Padding="16,8"><DockPanel><Button DockPanel.Dock="Right" Content="关闭日志" Click="ToggleLogs" Style="{StaticResource Quiet}" Margin="8,0,0,0"/><ui:TextBox Text="{Binding Log,Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" FontFamily="Cascadia Mono,Consolas" FontSize="12" AutomationProperties.Name="任务日志"/></DockPanel></Border>
-<Border Grid.Row="4" Background="{DynamicResource Bg1}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="16,0"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-<TextBlock Text="{Binding Status}" ToolTip="{Binding Status}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSecondary}" FontSize="12"/>
-<TextBlock Grid.Column="1" Text="{Binding SaveState}" Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="16,0,0,0"/>
-<ProgressBar Grid.ColumnSpan="2" Height="2" VerticalAlignment="Bottom" Value="{Binding DisplayProgress,Mode=OneWay}" Maximum="1" IsIndeterminate="{Binding ProgressIndeterminate}"><ProgressBar.Style><Style TargetType="ProgressBar"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Busy}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger><DataTrigger Binding="{Binding SamWorking}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></ProgressBar.Style></ProgressBar>
-</Grid></Border></Grid></ui:FluentWindow>
+  <Grid x:Name="ShellRoot" Background="{DynamicResource Bg0}">
+    <Grid.RowDefinitions><RowDefinition Height="40"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+    <ui:TitleBar Title="{Binding ProjectTitle}" ToolTip="{Binding CurrentSourcePath}" ShowMaximize="True"/>
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions><ColumnDefinition x:Name="NavigationColumn" Width="184"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <!-- Slim rail on the annotation page and compact widths; full navigation elsewhere. -->
+      <Border x:Name="NavigationRail" Background="{DynamicResource Bg1}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0" Padding="8,6">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Bottom">
+            <Button x:Name="NavSettings" Style="{StaticResource Navigation}" Command="{Binding ActionCommand}" CommandParameter="settings" ToolTip="设置" AutomationProperties.Name="设置" Margin="0,0,0,2">
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="16" Width="20"/><TextBlock x:Name="NavSettingsLabel" Text="设置" Margin="12,0,0,0"/></StackPanel>
+            </Button>
+          </StackPanel>
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+              <Image Source="/logo.png" Width="32" Height="32" HorizontalAlignment="Left" Margin="10,4,0,16"/>
+              <Button x:Name="NavHome" Style="{StaticResource Navigation}" Command="{Binding ActionCommand}" CommandParameter="home" ToolTip="主页" AutomationProperties.Name="主页" Margin="0,0,0,2">
+                <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE80F;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="16" Width="20"/><TextBlock x:Name="NavHomeLabel" Text="主页" Margin="12,0,0,0"/></StackPanel>
+              </Button>
+              <Button x:Name="NavLibrary" Style="{StaticResource Navigation}" Command="{Binding ActionCommand}" CommandParameter="library" ToolTip="素材库" AutomationProperties.Name="素材库" Margin="0,0,0,2">
+                <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8F1;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="16" Width="20"/><TextBlock x:Name="NavLibraryLabel" Text="素材库" Margin="12,0,0,0"/></StackPanel>
+              </Button>
+              <Button x:Name="NavAnnotation" Style="{StaticResource Navigation}" Command="{Binding ActionCommand}" CommandParameter="annotation" ToolTip="标注" AutomationProperties.Name="标注" Margin="0,0,0,2">
+                <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE70F;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="16" Width="20"/><TextBlock x:Name="NavAnnotationLabel" Text="标注" Margin="12,0,0,0"/></StackPanel>
+              </Button>
+              <Button x:Name="NavTraining" Style="{StaticResource Navigation}" Command="{Binding ActionCommand}" CommandParameter="train-page" ToolTip="训练" AutomationProperties.Name="训练" Margin="0,0,0,2">
+                <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE9D9;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="16" Width="20"/><TextBlock x:Name="NavTrainingLabel" Text="训练" Margin="12,0,0,0"/></StackPanel>
+              </Button>
+              <Button x:Name="NavModel" Style="{StaticResource Navigation}" Command="{Binding ActionCommand}" CommandParameter="model-page" ToolTip="模型" AutomationProperties.Name="模型" Margin="0,0,0,2">
+                <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE898;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="16" Width="20"/><TextBlock x:Name="NavModelLabel" Text="模型" Margin="12,0,0,0"/></StackPanel>
+              </Button>
+              <Border Height="1" Background="{DynamicResource Line}" Margin="4,10,4,10"/>
+              <Button x:Name="ProjectSwitcher" Style="{StaticResource Navigation}" Click="ProjectMenu" ToolTip="{Binding ProjectTitle}" AutomationProperties.Name="切换项目">
+                <Button.ContextMenu>
+                  <ContextMenu>
+                    <MenuItem Header="打开项目" Command="{Binding ActionCommand}" CommandParameter="open"/>
+                    <MenuItem Header="新建项目" Command="{Binding ActionCommand}" CommandParameter="new"/>
+                    <MenuItem Header="打开视频" Command="{Binding ActionCommand}" CommandParameter="home-video"/>
+                    <MenuItem Header="项目目录" Command="{Binding ActionCommand}" CommandParameter="project-folder" IsEnabled="{Binding HasProject}"/>
+                  </ContextMenu>
+                </Button.ContextMenu>
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="&#xE8B7;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="16" Width="20"/>
+                  <TextBlock x:Name="ProjectSwitcherLabel" Text="{Binding ProjectTitle}" Margin="12,0,0,0" MaxWidth="108" TextTrimming="CharacterEllipsis" ToolTip="{Binding Project}" FontSize="13"/>
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
+      </Border>
+      <Grid Grid.Column="1" x:Name="ContentHost" ClipToBounds="True">
+        <Grid x:Name="PageHost">
+          <views:HomePage x:Name="HomePage" Visibility="Visible"/>
+          <views:LibraryPage x:Name="LibraryPage" Visibility="Collapsed"/>
+          <views:AnnotationPage x:Name="AnnotationPage" Visibility="Collapsed"/>
+          <views:TrainingPage x:Name="TrainingPage" Visibility="Collapsed"/>
+          <views:ModelPage x:Name="ModelPage" Visibility="Collapsed"/>
+          <views:SettingsPage x:Name="SettingsPage" Visibility="Collapsed"/>
+        </Grid>
+        <Border x:Name="LogsPanel" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Bottom" Width="520" MaxHeight="360" Margin="0,0,20,88" Background="{DynamicResource Bg2}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="10" Padding="12" Panel.ZIndex="30">
+          <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+              <Button DockPanel.Dock="Right" Content="关闭日志" Click="ToggleLogs" Style="{StaticResource Quiet}" Padding="10,3"/>
+              <TextBlock Text="任务日志" FontWeight="SemiBold"/>
+            </DockPanel>
+            <ui:TextBox Text="{Binding Log,Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" FontFamily="Cascadia Mono,Consolas" FontSize="12" Height="210" AutomationProperties.Name="任务日志"/>
+          </DockPanel>
+        </Border>
+        <!-- Floating bottom-center island: busy progress, transient messages and persistent errors. -->
+        <Border x:Name="StatusIsland" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,18" Padding="14,8" MinHeight="42" MaxWidth="680" Background="{DynamicResource IslandBg}" BorderBrush="{DynamicResource IslandBorder}" BorderThickness="1" CornerRadius="21" Panel.ZIndex="40">
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Ellipse x:Name="IslandDot" Width="8" Height="8" Fill="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+              <TextBlock x:Name="IslandTitle" Foreground="{DynamicResource TextPrimary}" FontSize="13" TextWrapping="Wrap" MaxWidth="400"/>
+              <ProgressBar x:Name="IslandProgress" Height="4" Margin="0,6,0,0" Minimum="0" Maximum="1" Value="{Binding DisplayProgress,Mode=OneWay}" IsIndeterminate="{Binding ProgressIndeterminate}" Visibility="Collapsed"/>
+            </StackPanel>
+            <TextBlock x:Name="IslandPercent" Grid.Column="2" Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+            <Button x:Name="IslandStop" Grid.Column="3" Content="停止" Style="{StaticResource Quiet}" Command="{Binding ActionCommand}" CommandParameter="stop" Margin="12,0,0,0" Padding="10,3" Visibility="Collapsed"/>
+            <Button x:Name="IslandRestart" Grid.Column="3" Content="重启后端" Style="{StaticResource Quiet}" Command="{Binding ActionCommand}" CommandParameter="restart" Margin="12,0,0,0" Padding="10,3" Visibility="Collapsed"/>
+            <Button x:Name="IslandLogs" Grid.Column="4" Content="日志" Style="{StaticResource Quiet}" Click="ToggleLogs" Margin="8,0,0,0" Padding="10,3"/>
+          </Grid>
+        </Border>
+      </Grid>
+    </Grid>
+  </Grid>
+</ui:FluentWindow>

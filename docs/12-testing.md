@@ -94,7 +94,7 @@ dotnet test desktop/LabelOnce.Core.Tests -c Release
 
 - 页面切换与画布渲染；
 - 打开项目、导入、绘框、保存；
-- 快捷键（W/Esc/F/A/D/Delete/Ctrl+Z 等；`F` 确认停留，“完成并下一张”负责跳转，双 `Esc` 快速放弃候选，`Enter` 确认候选类别）；
+- 快捷键（W/Esc/F/A/D/Delete/Ctrl+Z 等；`F` 与“完成（F）”保存并确认当前图片后自动进入下一张待完成图，空页面即确认无目标；双 `Esc` 快速放弃候选，`Enter` 确认候选类别）；
 - SAM 结果应用/丢弃；
 - 视频暂停/纠偏/提交；
 - 截图输出与错误捕获。

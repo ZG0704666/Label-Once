@@ -14,6 +14,8 @@ public sealed class AnnotationCanvas : FrameworkElement
     public Viewport View { get; } = new();
     public List<Annotation> Boxes { get; private set; }=[];
     public string[] Classes { get; set; }=[];
+    public HashSet<int> HiddenClasses { get; set; }=[];
+    public string EmptyText { get; set; }="打开项目并导入图片，或选择视频";
     public int ClassId { get; set; }
     public int Selected { get; private set; }=-1;
     public int NextTargetId { get; set; }
@@ -75,8 +77,20 @@ public sealed class AnnotationCanvas : FrameworkElement
     bool panning, dragging, drawing, space;
     int handle=-1, navStep;
     readonly DispatcherTimer navigation=new();
-    static readonly Brush Cyan=new SolidColorBrush(Color.FromRgb(66,217,234));
-    static readonly Brush Orange=new SolidColorBrush(Color.FromRgb(255,177,86));
+    public void SetHiddenClasses(IEnumerable<int> ids)
+    {
+        var next=ids.ToHashSet();
+        if(next.SetEquals(HiddenClasses))return;
+        HiddenClasses=next;
+        if(Selected>=0&&Selected<Boxes.Count&&HiddenClasses.Contains(Boxes[Selected].ClassId)){Selected=-1;SelectionChanged?.Invoke();}
+        InvalidateVisual();
+    }
+    int HitBox(Point p)
+    {
+        for(int i=Boxes.Count-1;i>=0;i--)
+            if(!HiddenClasses.Contains(Boxes[i].ClassId)&&Bounds(Boxes[i]).Contains(p))return i;
+        return -1;
+    }
     public AnnotationCanvas()
     {
         Focusable=true; ClipToBounds=true;
@@ -125,7 +139,7 @@ public sealed class AnnotationCanvas : FrameworkElement
     public void Refocus(){ if(Keyboard.FocusedElement is not System.Windows.Controls.Primitives.TextBoxBase) Focus(); }
     public void SetMode(string mode) { if(ReadOnly)return;Mode=mode;Cursor=mode=="select"?Cursors.Arrow:Cursors.Cross;Refocus();ModeChanged?.Invoke(mode);InvalidateVisual(); }
     public void Fit() { View.Fit();InvalidateVisual();ViewChanged?.Invoke(); }
-    public void Select(int index) { Selected=index;InvalidateVisual();SelectionChanged?.Invoke();Refocus(); }
+    public void Select(int index) { if(index<0||index>=Boxes.Count||HiddenClasses.Contains(Boxes[index].ClassId))return;Selected=index;InvalidateVisual();SelectionChanged?.Invoke();Refocus(); }
     public void Delete() { if(ReadOnly||Selected<0||Selected>=Boxes.Count)return;
         if(vertex>=0&&Boxes[Selected].Polygons is { } polys&&vertexRing>=0&&vertexRing<polys.Count){if(polys[vertexRing].Count<=3)return;polys[vertexRing].RemoveAt(vertex);UpdateBounds(Boxes[Selected]);vertex=-1;Commit();return;}Boxes.RemoveAt(Selected);Selected=-1;Commit(); }
     public void Undo(int step)
@@ -217,17 +231,22 @@ public sealed class AnnotationCanvas : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);dc.DrawRectangle(Services.ThemeService.Brush("CanvasBg"),null,new Rect(0,0,ActualWidth,ActualHeight));
+        var accent=Services.ThemeService.Brush("Accent");
         if(raster is null)
         {
-            Text(dc,"打开项目并导入图片，或选择视频",new(32,32),Cyan,16);return;
+            var hint=new FormattedText(EmptyText,CultureInfo.CurrentUICulture,FlowDirection.LeftToRight,new Typeface(new FontFamily("Segoe UI, Microsoft YaHei UI"),FontStyles.Normal,FontWeights.Medium,FontStretches.Normal),15,Services.ThemeService.Brush("TextSecondary"),VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            double left=Math.Max(24,(ActualWidth-hint.Width)/2),top=Math.Max(24,(ActualHeight-hint.Height)/2);
+            dc.DrawText(hint,new Point(left,top));
+            return;
         }
         var a=View.ToScreen(new(0,0));var x=View.ToScreen(new(1,0));var y=View.ToScreen(new(0,1));
         dc.PushTransform(new MatrixTransform(new Matrix(x.X-a.X,x.Y-a.Y,y.X-a.X,y.Y-a.Y,a.X,a.Y)));
         dc.DrawImage(raster,new Rect(0,0,View.Width,View.Height));dc.Pop();
         for(int i=0;i<Boxes.Count;i++)
         {
-            var box=Boxes[i];bool selected=i==Selected;Brush ink=box.Origin=="AI"?Orange:Cyan;
-            var pen=new Pen(ink,selected?2:1.5);if(box.Origin=="AI")pen.DashStyle=DashStyles.Dash;
+            var box=Boxes[i];if(HiddenClasses.Contains(box.ClassId))continue;
+            bool selected=i==Selected;Brush ink=ClassPalette.Brush(box.ClassId);
+            var pen=new Pen(ink,selected?2.4:1.6);if(box.Origin=="AI")pen.DashStyle=DashStyles.Dash;
             if(box.Polygons is not null)
             {
                 var geo=new StreamGeometry{FillRule=FillRule.EvenOdd};using(var g=geo.Open())
@@ -235,25 +254,25 @@ public sealed class AnnotationCanvas : FrameworkElement
                 {
                     g.BeginFigure(Point(Screen(poly[0][0],poly[0][1])),true,true);g.PolyLineTo(poly.Skip(1).Select(p=>Point(Screen(p[0],p[1]))).ToArray(),true,false);
                 }
-                geo.Freeze();dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(48,255,177,86)),new Pen(ink,1.5),geo);
+                geo.Freeze();dc.DrawGeometry(ClassPalette.Fill(box.ClassId,(byte)(selected?70:42)),new Pen(ink,selected?2:1.5),geo);
             }
             var rect=Bounds(box);
             if(box.Polygons is null||selected)dc.DrawRectangle(null,pen,rect);
             string name=box.ClassId>=0&&box.ClassId<Classes.Length?Classes[box.ClassId]:$"class_{box.ClassId}";
             string label=(box.TargetId>=0?$"{box.TargetId} · ":"")+name+(box.Score is not null?$" {box.Score:P0}":"");
-            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(225,20,28,36)),null,new Rect(rect.Left,Math.Max(0,rect.Top-23),Math.Max(60,label.Length*8+12),22),4,4);
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(230,24,30,40)),null,new Rect(rect.Left,Math.Max(0,rect.Top-23),Math.Max(60,label.Length*8+12),22),4,4);
             Text(dc,label,new(rect.Left+5,Math.Max(1,rect.Top-22)),ink,12);
-            if(selected&&box.Polygons is { } rings)foreach(var ring in rings)foreach(var v in ring){var p=Point(Screen(v[0],v[1]));dc.DrawEllipse(Cyan,new Pen(Brushes.Black,1),p,4,4);}
-            if(selected&&box.Polygons is null)foreach(var h in Handles(rect))dc.DrawRectangle(Cyan,new Pen(Brushes.Black,1),new Rect(h.X-4,h.Y-4,8,8));
+            if(selected&&box.Polygons is { } rings)foreach(var ring in rings)foreach(var v in ring){var p=Point(Screen(v[0],v[1]));dc.DrawEllipse(ink,new Pen(Brushes.Black,1),p,4,4);}
+            if(selected&&box.Polygons is null)foreach(var h in Handles(rect))dc.DrawRectangle(ink,new Pen(Brushes.Black,1),new Rect(h.X-4,h.Y-4,8,8));
         }
-        Text(dc,$"{Mode switch{"sam-point"=>"＋ 正点（Q 切负点 · Esc 结束本对象）","sam-negative"=>"− 负点（E 切正点 · Esc 结束本对象）","roi"=>"当前对象 ROI（Esc 结束）","polygon"=>"多边形 · Esc 闭合并确认类别","select"=>"选择 / 编辑","draw"=>drawing?"再次单击确认矩形":"单击设置矩形起点","sam-box"=>"SAM 框提示（Esc 结束）",_=>Mode}}",new(12,12),Cyan,12);
+        Text(dc,$"{Mode switch{"sam-point"=>"＋ 正点（Q 切负点 · Esc 结束本对象）","sam-negative"=>"− 负点（E 切正点 · Esc 结束本对象）","roi"=>"当前对象 ROI（Esc 结束）","polygon"=>"多边形 · Esc 闭合并确认类别","select"=>"选择 / 编辑","draw"=>drawing?"再次单击确认矩形":"单击设置矩形起点","sam-box"=>"SAM 框提示（Esc 结束）",_=>Mode}}",new(12,12),accent,12);
         foreach(var prompt in prompts){var p=View.ToScreen(new(prompt.Point[0],prompt.Point[1]));dc.DrawEllipse(prompt.Positive?Brushes.LimeGreen:Brushes.OrangeRed,new Pen(Brushes.Black,1),Point(p),4,4);Text(dc,prompt.Positive?"+":"−",new(p.X+5,p.Y-10),Brushes.White,14);}
         if(roi is { } rr){var a1=Screen(rr[0],rr[1]);var a2=Screen(rr[2],rr[3]);dc.DrawRectangle(null,new Pen(Brushes.LimeGreen,2){DashStyle=DashStyles.Dash},new Rect(Point(a1),Point(a2)));}
-        for(int i=0;i<newPolygon.Count;i++){var q=Point(Screen(newPolygon[i][0],newPolygon[i][1]));dc.DrawEllipse(Cyan,null,q,4,4);if(i>0)dc.DrawLine(new Pen(Cyan,2),Point(Screen(newPolygon[i-1][0],newPolygon[i-1][1])),q);}
-        if(Mode=="polygon"&&newPolygon.Count>0)dc.DrawLine(new Pen(Cyan,1.5){DashStyle=DashStyles.Dash},Point(Screen(newPolygon[^1][0],newPolygon[^1][1])),Point(Screen(last.X,last.Y)));
-        if(pendingRectangle is { } draft && !drawing){if(draft.Polygons is { } rings){foreach(var ring in rings){var geometry=new StreamGeometry();using(var g=geometry.Open()){g.BeginFigure(Point(Screen(ring[0][0],ring[0][1])),false,true);g.PolyLineTo(ring.Skip(1).Select(v=>Point(Screen(v[0],v[1]))).ToArray(),true,false);}dc.DrawGeometry(null,new Pen(Cyan,2),geometry);}}else dc.DrawRectangle(null,new Pen(Cyan,2){DashStyle=DashStyles.Dash},Bounds(draft));}
+        for(int i=0;i<newPolygon.Count;i++){var q=Point(Screen(newPolygon[i][0],newPolygon[i][1]));dc.DrawEllipse(accent,null,q,4,4);if(i>0)dc.DrawLine(new Pen(accent,2),Point(Screen(newPolygon[i-1][0],newPolygon[i-1][1])),q);}
+        if(Mode=="polygon"&&newPolygon.Count>0)dc.DrawLine(new Pen(accent,1.5){DashStyle=DashStyles.Dash},Point(Screen(newPolygon[^1][0],newPolygon[^1][1])),Point(Screen(last.X,last.Y)));
+        if(pendingRectangle is { } draft && !drawing){if(draft.Polygons is { } rings){foreach(var ring in rings){var geometry=new StreamGeometry();using(var g=geometry.Open()){g.BeginFigure(Point(Screen(ring[0][0],ring[0][1])),false,true);g.PolyLineTo(ring.Skip(1).Select(v=>Point(Screen(v[0],v[1]))).ToArray(),true,false);}dc.DrawGeometry(null,new Pen(accent,2),geometry);}}else dc.DrawRectangle(null,new Pen(accent,2){DashStyle=DashStyles.Dash},Bounds(draft));}
         if(samCandidate is { } candidate && candidate.Polygons is { } candidateRings){foreach(var ring in candidateRings.Concat(candidate.Holes??[]).Where(r=>r.Count>=3)){var geo=new StreamGeometry();using(var g=geo.Open()){g.BeginFigure(Point(Screen(ring[0][0],ring[0][1])),false,true);g.PolyLineTo(ring.Skip(1).Select(v=>Point(Screen(v[0],v[1]))).ToArray(),true,false);}geo.Freeze();dc.DrawGeometry(null,new Pen(Brushes.LimeGreen,2){DashStyle=DashStyles.Dash},geo);}}
-        if(drawing){var p=View.ToScreen(new(start.X*View.Width,start.Y*View.Height));var q=View.ToScreen(new(last.X*View.Width,last.Y*View.Height));dc.DrawRectangle(null,new Pen(Cyan,1.5),new Rect(Point(p),Point(q)));}
+        if(drawing){var p=View.ToScreen(new(start.X*View.Width,start.Y*View.Height));var q=View.ToScreen(new(last.X*View.Width,last.Y*View.Height));dc.DrawRectangle(null,new Pen(accent,1.5),new Rect(Point(p),Point(q)));}
     }
     void Text(DrawingContext dc,string text,Point at,Brush brush,double size) => dc.DrawText(new FormattedText(text,CultureInfo.CurrentUICulture,FlowDirection.LeftToRight,new Typeface("Segoe UI"),size,brush,VisualTreeHelper.GetDpi(this).PixelsPerDip),at);
     protected override void OnMouseWheel(MouseWheelEventArgs e)
@@ -272,7 +291,7 @@ public sealed class AnnotationCanvas : FrameworkElement
         if(e.ChangedButton==MouseButton.Middle||(space&&e.ChangedButton==MouseButton.Left)){panning=true;CaptureMouse();e.Handled=true;return;}
         if(e.ChangedButton==MouseButton.Right&&!ReadOnly&&!HasDraft)
         {
-            Selected=Boxes.FindLastIndex(b=>Bounds(b).Contains(p));vertex=vertexRing=-1;
+            Selected=HitBox(p);vertex=vertexRing=-1;
             InvalidateVisual();SelectionChanged?.Invoke();
             if(Selected>=0){var id=Boxes[Selected].ObjectId;var menu=new System.Windows.Controls.ContextMenu();var item=new System.Windows.Controls.MenuItem{Header="删除对象",InputGestureText="Del"};item.Click+=(_,_)=>{Selected=Boxes.FindIndex(b=>b.ObjectId==id);vertex=vertexRing=-1;EditStarted?.Invoke();Delete();};menu.Items.Add(item);menu.PlacementTarget=this;ContextMenu=menu;menu.IsOpen=true;}
             e.Handled=true;return;
@@ -295,7 +314,7 @@ public sealed class AnnotationCanvas : FrameworkElement
         {
             var hs=Boxes[Selected].Polygons is null?Handles(Bounds(Boxes[Selected])):[];handle=Array.FindIndex(hs,h=>(h-p).Length<=10);
         }
-        if(!hitVertex&&handle<0)Selected=Boxes.FindLastIndex(b=>Bounds(b).Contains(p));
+        if(!hitVertex&&handle<0)Selected=HitBox(p);
         if(Selected>=0){EditStarted?.Invoke();before=Boxes[Selected].Copy();dragging=true;CaptureMouse();}
         InvalidateVisual();SelectionChanged?.Invoke();e.Handled=true;
     }

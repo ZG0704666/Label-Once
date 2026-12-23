@@ -1,49 +1,124 @@
 <views:StudioPage x:Class="LabelOnce.Desktop.Views.SettingsPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml" xmlns:local="clr-namespace:LabelOnce.Desktop.Controls" xmlns:views="clr-namespace:LabelOnce.Desktop.Views">
+  <Grid x:Name="SettingsRoot">
+    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel x:Name="SettingsBody" Margin="24" MaxWidth="960" HorizontalAlignment="Stretch">
+        <DockPanel Margin="0,0,0,14">
+          <Button DockPanel.Dock="Right" Content="返回" Style="{StaticResource Quiet}" Command="{Binding ActionCommand}" CommandParameter="settings-back" VerticalAlignment="Top"/>
+          <StackPanel>
+            <TextBlock Text="设置" Style="{StaticResource PageTitle}"/>
+            <TextBlock Text="按类别调整偏好；修改后统一点击底部“保存设置”。" Style="{StaticResource Hint}" Margin="0,2,0,0"/>
+          </StackPanel>
+        </DockPanel>
 
-<Grid><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-<ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Margin="24" MaxWidth="960" HorizontalAlignment="Stretch">
-<local:ActionPanel Margin="0,0,0,16"><TextBlock Text="设置" FontSize="24" FontWeight="SemiBold"/><Button Content="返回" Style="{StaticResource Quiet}" Command="{Binding ActionCommand}" CommandParameter="settings-back"/></local:ActionPanel>
-<GroupBox Header="外观"><StackPanel>
-  <TextBlock Text="主题" Margin="0,0,0,4"/>
-  <ComboBox SelectedValue="{Binding ThemeMode}" SelectedValuePath="Tag" MaxWidth="280" HorizontalAlignment="Left" MinWidth="180" AutomationProperties.Name="主题"><ComboBoxItem Content="跟随系统" Tag="system"/><ComboBoxItem Content="浅色" Tag="light"/><ComboBoxItem Content="深色" Tag="dark"/></ComboBox>
-  <CheckBox IsChecked="{Binding Acrylic}" Margin="0,12,0,4"><TextBlock Text="启用窗口背景材质（系统不支持时使用纯色）" TextWrapping="Wrap"/></CheckBox>
-  <CheckBox IsChecked="{Binding ShowHomeAtStartup}"><TextBlock Text="启动时显示主页" TextWrapping="Wrap"/></CheckBox>
-  <TextBlock Text="主题即时预览；点击下方保存设置，在下次启动时沿用。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,0"/>
-</StackPanel></GroupBox>
-<GroupBox Header="AI 组件"><StackPanel>
-  <TextBlock Text="{Binding AiStatus}" TextWrapping="Wrap" Margin="0,0,0,16"/>
-  <TextBlock Text="组件存储位置" Margin="0,0,0,4"/>
-  <DockPanel><Button DockPanel.Dock="Right" Content="浏览" Margin="8,0,0,0" Command="{Binding ActionCommand}" CommandParameter="ai-components-folder"/><TextBox Text="{Binding AiComponentsDirectory,UpdateSourceTrigger=PropertyChanged}" ToolTip="AI 组件安装目录" AutomationProperties.Name="组件存储位置"/></DockPanel>
-  <Button Content="保存组件位置与设置" Style="{StaticResource Quiet}" Command="{Binding ActionCommand}" CommandParameter="settings-save" Margin="0,8,0,0"/>
-  <TextBlock Text="下载源偏好" Margin="0,16,0,4"/><ComboBox Width="180" HorizontalAlignment="Left" ItemsSource="{Binding AiDownloadSources}" SelectedItem="{Binding AiDownloadSource}" AutomationProperties.Name="下载源偏好"/>
-  <TextBlock Text="{Binding AiDownloadSourceHint}" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,8,0,16"/>
-  <Border Background="{DynamicResource Bg3}" CornerRadius="8" Padding="16" Margin="0,0,0,16" Visibility="{Binding AiInstalling,Converter={StaticResource BoolVisibility}}"><StackPanel>
-    <TextBlock Text="{Binding AiInstallStatusText}" TextWrapping="Wrap"/><TextBlock Text="{Binding AiInstallPercentText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,8"/><ProgressBar Value="{Binding AiInstallProgress,Mode=OneWay}" Maximum="1" Height="4"/>
-  </StackPanel></Border>
-  <TextBlock Text="{Binding AiInstallStatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,8"/>
-  <TextBlock Text="{Binding AiInstallErrorText}" Foreground="{DynamicResource Danger}" TextWrapping="Wrap"/>
-  <local:ActionPanel Margin="0,8,0,0">
-    <Button Content="下载并安装 AI" Command="{Binding ActionCommand}" CommandParameter="ai-install"><Button.Style><Style TargetType="Button" BasedOn="{StaticResource Primary}"><Style.Triggers><DataTrigger Binding="{Binding AiInstalling}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger></Style.Triggers></Style></Button.Style></Button>
-    <Button Content="导入离线组件" Command="{Binding ActionCommand}" CommandParameter="ai-install-local"/>
-    <Button Content="取消下载" Command="{Binding CancelAiInstallCommand}" Visibility="{Binding AiInstalling,Converter={StaticResource BoolVisibility}}"/>
-  </local:ActionPanel>
-</StackPanel></GroupBox>
-<GroupBox Header="标注与模型"><Expander x:Name="AiAdvancedSettings" Header="高级参数" IsExpanded="False"><StackPanel>
-<TextBlock Text="SAM / SAM2" Margin="0,12,0,4"/><DockPanel><Button DockPanel.Dock="Right" Content="浏览" Margin="8,0,0,0" Command="{Binding ActionCommand}" CommandParameter="sam-browse"/><ComboBox IsEditable="True" ItemsSource="{Binding SamModels}" SelectedItem="{Binding SelectedSam}" AutomationProperties.Name="SAM / SAM2"/></DockPanel>
-<TextBlock Text="YOLO" Margin="0,12,0,4"/><DockPanel><Button DockPanel.Dock="Right" Content="浏览" Margin="8,0,0,0" Command="{Binding ActionCommand}" CommandParameter="model-browse"/><ComboBox IsEditable="True" ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel}" AutomationProperties.Name="YOLO"/></DockPanel>
-<TextBlock Text="轮廓精度" Margin="0,12,0,4"/><TextBox Text="{Binding ContourPrecision,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="轮廓精度"/>
-<TextBlock Text="输入尺寸" Margin="0,12,0,4"/><TextBox Text="{Binding SamSize,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="输入尺寸"/>
-<TextBlock Text="置信度" Margin="0,12,0,4"/><TextBox Text="{Binding Conf,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="置信度"/>
-<TextBlock Text="IoU" Margin="0,12,0,4"/><TextBox Text="{Binding Iou,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="IoU"/>
+        <TabControl x:Name="SettingsTabs">
+          <TabItem Header="通用">
+            <StackPanel Margin="16,14,16,16">
+              <TextBlock Text="外观与启动" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,10"/>
+              <TextBlock Text="主题" Style="{StaticResource FieldLabel}"/>
+              <ComboBox SelectedValue="{Binding ThemeMode}" SelectedValuePath="Tag" Width="240" HorizontalAlignment="Left" Margin="0,4,0,0" AutomationProperties.Name="主题">
+                <ComboBoxItem Content="跟随系统" Tag="system"/><ComboBoxItem Content="浅色" Tag="light"/><ComboBoxItem Content="深色" Tag="dark"/>
+              </ComboBox>
+              <CheckBox IsChecked="{Binding Acrylic}" Margin="0,14,0,6"><TextBlock Text="启用窗口背景材质（系统不支持时自动使用纯色）" TextWrapping="Wrap"/></CheckBox>
+              <CheckBox IsChecked="{Binding ShowHomeAtStartup}"><TextBlock Text="启动时显示主页" TextWrapping="Wrap"/></CheckBox>
+              <Border Background="{DynamicResource Bg3}" CornerRadius="8" Padding="12" Margin="0,14,0,0">
+                <TextBlock Text="主题即时预览，并在下次启动时沿用；其他设置请点击底部“保存设置”。" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+              </Border>
+            </StackPanel>
+          </TabItem>
 
-<TextBlock Text="设备" Margin="0,12,0,4"/><ComboBox IsEditable="True" ItemsSource="{Binding Devices}" Text="{Binding Device}" AutomationProperties.Name="标注设备"/>
-<Button Content="清除 AI 标注" Command="{Binding ActionCommand}" CommandParameter="clear-ai" Margin="0,12,0,0"/>
-</StackPanel></Expander></GroupBox>
-<GroupBox Header="运行与恢复"><StackPanel><local:ActionPanel>
-<Button Content="重启后端" Command="{Binding ActionCommand}" CommandParameter="restart"/>
-<Button Content="强制结束任务" Command="{Binding ActionCommand}" CommandParameter="force-stop"/>
-</local:ActionPanel><TextBlock Text="R 适配 · Ctrl+滚轮缩放 · 中键 / 空格平移 · W 画框 · A/D 切换 · F 完成" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,12,0,0"/></StackPanel></GroupBox>
-</StackPanel></ScrollViewer>
-<Border Grid.Row="1" Background="{DynamicResource Bg1}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="24,12"><Button Content="保存设置" Style="{StaticResource Primary}" Command="{Binding ActionCommand}" CommandParameter="settings-save"/></Border>
-</Grid>
+          <TabItem Header="AI 组件">
+            <StackPanel Margin="16,14,16,16">
+              <TextBlock Text="AI 运行时与组件" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,8"/>
+              <TextBlock Text="{Binding AiStatus}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,14"/>
+              <TextBlock Text="组件存储位置" Style="{StaticResource FieldLabel}" Margin="0,0,0,4"/>
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Content="浏览" Margin="8,0,0,0" Command="{Binding ActionCommand}" CommandParameter="ai-components-folder"/>
+                <TextBox Text="{Binding AiComponentsDirectory,UpdateSourceTrigger=PropertyChanged}" ToolTip="AI 组件安装目录" AutomationProperties.Name="组件存储位置"/>
+              </DockPanel>
+              <TextBlock Text="下载源偏好" Style="{StaticResource FieldLabel}" Margin="0,14,0,4"/>
+              <ComboBox Width="180" HorizontalAlignment="Left" ItemsSource="{Binding AiDownloadSources}" SelectedItem="{Binding AiDownloadSource}" AutomationProperties.Name="下载源偏好"/>
+              <TextBlock Text="{Binding AiDownloadSourceHint}" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+
+              <Border Background="{DynamicResource Bg3}" CornerRadius="8" Padding="12" Margin="0,14,0,0" Visibility="{Binding AiInstalling,Converter={StaticResource BoolVisibility}}">
+                <StackPanel>
+                  <TextBlock Text="{Binding AiInstallStatusText}" TextWrapping="Wrap"/>
+                  <TextBlock Text="{Binding AiInstallPercentText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,8"/>
+                  <ProgressBar Value="{Binding AiInstallProgress,Mode=OneWay}" Maximum="1" Height="4"/>
+                </StackPanel>
+              </Border>
+              <TextBlock Text="{Binding AiInstallStatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,12,0,4"/>
+              <TextBlock Text="{Binding AiInstallErrorText}" Foreground="{DynamicResource Danger}" TextWrapping="Wrap"/>
+              <local:ActionPanel Margin="0,10,0,0">
+                <Button Content="下载并安装 AI" Command="{Binding ActionCommand}" CommandParameter="ai-install">
+                  <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource Primary}">
+                      <Style.Triggers><DataTrigger Binding="{Binding AiInstalling}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger></Style.Triggers>
+                    </Style>
+                  </Button.Style>
+                </Button>
+                <Button Content="导入离线组件" Command="{Binding ActionCommand}" CommandParameter="ai-install-local"/>
+                <Button Content="取消下载" Command="{Binding CancelAiInstallCommand}" Visibility="{Binding AiInstalling,Converter={StaticResource BoolVisibility}}"/>
+              </local:ActionPanel>
+              <TextBlock Text="手工标注可离线使用；安装 AI 组件后启用 SAM、训练与评测。" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+            </StackPanel>
+          </TabItem>
+
+          <TabItem Header="标注与模型">
+            <StackPanel Margin="16,14,16,16">
+              <TextBlock Text="默认模型与高级参数" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,4"/>
+              <TextBlock Text="这些参数用于 SAM 分割、预测与评估；日常标注保持默认即可。" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+              <Expander x:Name="AiAdvancedSettings" Header="高级参数" IsExpanded="False">
+                <StackPanel Margin="0,8,0,0">
+                  <TextBlock Text="SAM / SAM2" Style="{StaticResource FieldLabel}" Margin="0,0,0,4"/>
+                  <DockPanel><Button DockPanel.Dock="Right" Content="浏览" Margin="8,0,0,0" Command="{Binding ActionCommand}" CommandParameter="sam-browse"/><ComboBox IsEditable="True" ItemsSource="{Binding SamModels}" SelectedItem="{Binding SelectedSam}" AutomationProperties.Name="SAM / SAM2"/></DockPanel>
+                  <TextBlock Text="YOLO" Style="{StaticResource FieldLabel}" Margin="0,12,0,4"/>
+                  <DockPanel><Button DockPanel.Dock="Right" Content="浏览" Margin="8,0,0,0" Command="{Binding ActionCommand}" CommandParameter="model-browse"/><ComboBox IsEditable="True" ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel}" AutomationProperties.Name="YOLO"/></DockPanel>
+                  <UniformGrid Columns="2" Margin="0,12,0,0">
+                    <StackPanel Margin="0,0,8,0"><TextBlock Text="轮廓精度" Style="{StaticResource FieldLabel}"/><TextBox Text="{Binding ContourPrecision,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="轮廓精度" Margin="0,4,0,0"/></StackPanel>
+                    <StackPanel Margin="8,0,0,0"><TextBlock Text="输入尺寸" Style="{StaticResource FieldLabel}"/><TextBox Text="{Binding SamSize,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="输入尺寸" Margin="0,4,0,0"/></StackPanel>
+                  </UniformGrid>
+                  <UniformGrid Columns="2" Margin="0,12,0,0">
+                    <StackPanel Margin="0,0,8,0"><TextBlock Text="置信度" Style="{StaticResource FieldLabel}"/><TextBox Text="{Binding Conf,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="置信度" Margin="0,4,0,0"/></StackPanel>
+                    <StackPanel Margin="8,0,0,0"><TextBlock Text="IoU" Style="{StaticResource FieldLabel}"/><TextBox Text="{Binding Iou,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="IoU" Margin="0,4,0,0"/></StackPanel>
+                  </UniformGrid>
+                  <TextBlock Text="设备" Style="{StaticResource FieldLabel}" Margin="0,12,0,4"/>
+                  <ComboBox IsEditable="True" ItemsSource="{Binding Devices}" Text="{Binding Device}" AutomationProperties.Name="标注设备"/>
+                  <Button Content="清除 AI 标注" ToolTip="清除当前图片中的 AI 轮廓，只保留手工标注" Command="{Binding ActionCommand}" CommandParameter="clear-ai" HorizontalAlignment="Left" Margin="0,14,0,0"/>
+                </StackPanel>
+              </Expander>
+            </StackPanel>
+          </TabItem>
+
+          <TabItem Header="诊断与恢复">
+            <StackPanel Margin="16,14,16,16">
+              <TextBlock Text="运行与恢复" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,8"/>
+              <Border Background="{DynamicResource Bg3}" CornerRadius="8" Padding="12" Margin="0,0,0,12" Visibility="{Binding BackendDown,Converter={StaticResource BoolVisibility}}">
+                <TextBlock Text="后端进程未运行。请点击“重启后端”；当前标注已保留。" Foreground="{DynamicResource Warning}" TextWrapping="Wrap"/>
+              </Border>
+              <local:ActionPanel>
+                <Button Content="重启后端" ToolTip="后端未响应或已退出时使用，当前标注会保留" Command="{Binding ActionCommand}" CommandParameter="restart"/>
+                <Button Content="强制结束任务" ToolTip="仅当停止任务无效时使用" Command="{Binding ActionCommand}" CommandParameter="force-stop"/>
+                <Button Content="查看任务日志" Click="ToggleLogs"/>
+              </local:ActionPanel>
+              <Border Background="{DynamicResource Bg3}" CornerRadius="8" Padding="12" Margin="0,14,0,0">
+                <StackPanel>
+                  <TextBlock Text="标注快捷键" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                  <TextBlock Text="R 适配 · Ctrl+滚轮缩放 · 中键 / 空格平移 · W 画框 · P 多边形 · A/D 切换图片 · F 完成" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}"/>
+                </StackPanel>
+              </Border>
+              <TextBlock Text="{Binding GateStatusText}" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,14,0,0"/>
+              <TextBlock Text="发布门禁检查已移至“模型 → 发布”，可在训练完成后运行并查看通过情况。" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+            </StackPanel>
+          </TabItem>
+        </TabControl>
+      </StackPanel>
+    </ScrollViewer>
+    <Border Grid.Row="1" Background="{DynamicResource Bg1}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="24,10">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Content="保存设置" Style="{StaticResource Primary}" Command="{Binding ActionCommand}" CommandParameter="settings-save" MinWidth="96"/>
+        <TextBlock Text="保存后，下载源、模型与诊断设置在下次操作时沿用。" Style="{StaticResource Hint}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,16,0"/>
+      </DockPanel>
+    </Border>
+  </Grid>
 </views:StudioPage>
