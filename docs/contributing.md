@@ -78,7 +78,7 @@ ruff check .
 mypy src/python/studio --no-site-packages
 python scripts/checks/check_lock_sync.py
 dotnet build src/desktop/LabelOnce.sln -c Release
-dotnet test src/desktop/LabelOnce.Core.Tests -c Release
+dotnet test src/desktop/LabelOnce.Core.Tests/LabelOnce.Core.Tests.csproj -c Release
 ```
 
 涉及 WPF 交互时，再运行 [WPF 成品验收](./WPF_ACCEPTANCE.md) 或 `test-desktop.ps1`。
@@ -102,8 +102,8 @@ dotnet test src/desktop/LabelOnce.Core.Tests -c Release
 - 文档中心位于 `docs/`，入口 [docs/README.md](./README.md)；
 - 功能/接口/命令变化时同步更新对应页面；
 - 新增文档需加入文档中心索引；
-- 构建脚本会复制 `docs/` 下的 `ANNOTATION_TO_TRAINING.md`、`DATASET_MERGE.md`、`PROGRESSIVE_WORKFLOWS.md`、`WPF_ACCEPTANCE.md`，不要随意重命名；
-- 截图放 `docs/screenshots/`，注意隐藏本地路径、API Key、个人信息和未发布模型。
+- 构建脚本会复制 `docs/` 下的 `ANNOTATION_TO_TRAINING.md`、`PROGRESSIVE_WORKFLOWS.md`、`WPF_ACCEPTANCE.md`，不要随意重命名；
+- 如需截图，建议放在 `docs/screenshots/`（可选），注意隐藏本地路径、API Key、个人信息和未发布模型。
 
 ---
 
@@ -113,8 +113,8 @@ GitHub Actions 工作流：`.github/workflows/ci.yml`。
 
 - `python-tests`：Python 3.10 + 轻量依赖 + `pytest -q`；
 - `python-lint`：lock 同步检查（`scripts/checks/check_lock_sync.py`）+ `ruff` + `mypy`；
-- `dotnet-build`：`dotnet restore/build LabelOnce.sln -c Release`；
-- `dotnet-test`：`dotnet test LabelOnce.Core.Tests -c Release`（几何/标注纯逻辑单元测试）；
+- `dotnet-build`：`dotnet restore/build src/desktop/LabelOnce.sln -c Release`；
+- `dotnet-test`：`dotnet test src/desktop/LabelOnce.Core.Tests/LabelOnce.Core.Tests.csproj -c Release`（几何/标注纯逻辑单元测试）；
 - `package-windows`：tag/手动触发时发布 WPF 并上传 artifact，**依赖上面四个作业全部通过**。
 
 PR 合并前应确保基础作业通过。若修改测试依赖，请先阅读 [构建、打包与 CI](./11-build-release-ci.md) 中关于 torch DLL 的说明，不要把重型 ML 运行时重新加回主测试作业；
@@ -124,7 +124,7 @@ PR 合并前应确保基础作业通过。若修改测试依赖，请先阅读 [
 
 ## 7. PR 检查清单
 
-打开 PR 时会自动套用 `.github/PULL_REQUEST_TEMPLATE.md`，请逐项勾选：
+打开 PR 时建议在描述中逐项确认（仓库当前未提供自动 PR 模板）：
 
 - [ ] 功能/修复有对应测试，或说明为何不需要；
 - [ ] Python 测试通过；
@@ -140,7 +140,7 @@ PR 合并前应确保基础作业通过。若修改测试依赖，请先阅读 [
 
 ## 8. 报告问题
 
-提交 Issue 时会自动套用 `.github/ISSUE_TEMPLATE/` 下的模板（缺陷 / 功能建议 / 安全问题）。
+提交 Issue 时建议附上以下信息（安全问题请走私密渠道）：
 
 **安全问题不要在公开 Issue 披露细节**，请走私密渠道，见根目录 [SECURITY.md](../SECURITY.md)。
 

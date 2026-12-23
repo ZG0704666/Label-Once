@@ -81,4 +81,4 @@ Label Once（You Only Label Once）是一个面向 Windows 本地部署的 AI �
 2. 文档中的命令、路径、接口名是否仍与代码一致；
 3. 新增接口是否已加入 [桥接协议方法表](./09-bridge-protocol.md)；
 4. 新增测试是否已加入 [测试矩阵](./12-testing.md)；
-5. 构建脚本引用的文档（`ANNOTATION_TO_TRAINING.md`、`DATASET_MERGE.md`、`PROGRESSIVE_WORKFLOWS.md`、`WPF_ACCEPTANCE.md`）是否仍然存在。
+5. 构建脚本引用的文档（`ANNOTATION_TO_TRAINING.md`、`PROGRESSIVE_WORKFLOWS.md`、`WPF_ACCEPTANCE.md`）是否仍然存在。

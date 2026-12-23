@@ -72,7 +72,7 @@ class FakeYOLO:
 `LabelOnce.Core.Tests` 已迁移为 **xUnit** 单元测试项目，用 `dotnet test` 运行：
 
 ```powershell
-dotnet test src/desktop/LabelOnce.Core.Tests -c Release
+dotnet test src/desktop/LabelOnce.Core.Tests/LabelOnce.Core.Tests.csproj -c Release
 ```
 
 覆盖：

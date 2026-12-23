@@ -89,6 +89,7 @@ python -m pytest -q
 桌面端会自动拉起后端；如需手动调试后端：
 
 ```powershell
+cd src/python
 python -m studio.bridge
 ```
 
