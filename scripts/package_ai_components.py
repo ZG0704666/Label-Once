@@ -8,6 +8,7 @@ import zipfile
 from pathlib import Path
 
 MAX_RELEASE_ASSET_SIZE = 1900000000
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def archive(folder, target, prefix=''):
@@ -64,7 +65,7 @@ def package(runtime, destination, version, weights=(), modelscope_repo=None, mod
     if not (runtime/'backend.exe').is_file():
         raise ValueError('运行时缺少 backend.exe')
     if not (runtime/'build-profile.txt').is_file() or (runtime/'build-profile.txt').read_text(encoding='ascii').strip() != 'full':
-        raise ValueError('必须使用 full AI 后端；先以 LABELONCE_BUILD_PROFILE=full 运行 PyInstaller Backend.spec')
+        raise ValueError('必须使用 full AI 后端；先以 LABELONCE_BUILD_PROFILE=full 运行 PyInstaller packaging/pyinstaller/Backend.spec')
     destination.mkdir(parents=True, exist_ok=True)
     runtime_asset = archive(runtime, destination/'ai-runtime-win-x64.zip', 'backend')
     manifest = dict(schema=1, version=version, runtime=runtime_asset, weights=None)
@@ -111,10 +112,10 @@ def package(runtime, destination, version, weights=(), modelscope_repo=None, mod
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--runtime', type=Path, default=Path('dist/backend-ai'))
-    parser.add_argument('--output', type=Path, default=Path('dist/ai-components'))
+    parser.add_argument('--runtime', type=Path, default=ROOT / 'build' / 'backend-ai')
+    parser.add_argument('--output', type=Path, default=ROOT / 'dist' / 'ai-components')
     parser.add_argument('--version', required=True)
-    parser.add_argument('--weights', type=Path, nargs='*', default=[Path('sam'), Path('models')])
+    parser.add_argument('--weights', type=Path, nargs='*', default=[ROOT / 'runtime' / 'weights' / 'sam', ROOT / 'runtime' / 'weights' / 'models'])
     parser.add_argument('--modelscope-repo', default=None)
     parser.add_argument('--modelscope-revision', default='master')
     args = parser.parse_args()

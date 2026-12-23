@@ -8,11 +8,16 @@ version = "1.0.0"
 description = "Independent local YOLO annotation, training and evaluation studio"
 requires-python = ">=3.10,<3.11"
 
+[tool.setuptools]
+package-dir = {"" = "src/python"}
+
 [tool.setuptools.packages.find]
+where = ["src/python"]
 include = ["studio*"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["src/python/tests"]
+pythonpath = ["src/python"]
 
 # ---------------------------------------------------------------- coverage
 # Regression ratchet, not a target: CI runs pytest with --cov and fails if total
@@ -24,8 +29,8 @@ testpaths = ["tests"]
 # exercise GPU + ultralytics paths covered by the scripts/check_*.py acceptance suite
 # and the WPF harness, not by the torch-free unit suite (see docs/12-testing.md).
 [tool.coverage.run]
-source = ["studio"]
-omit = ["studio/__init__.py"]
+source = ["src/python/studio"]
+omit = ["src/python/studio/__init__.py"]
 
 [tool.coverage.report]
 fail_under = 62
@@ -67,7 +72,7 @@ exclude_lines = [
 [tool.ruff]
 line-length = 100
 target-version = "py310"
-extend-exclude = [".venv", ".venv-ci", "build", "dist", "Release", "temp"]
+extend-exclude = [".venv", ".venv-ci", "build", ".build", "dist", "runtime", "temp"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "B", "UP", "RUF"]
@@ -99,9 +104,10 @@ quote-style = "single"
 # which is safe here because studio imports heavy deps lazily inside functions.
 [tool.mypy]
 python_version = "3.10"
+mypy_path = "src/python"
 ignore_missing_imports = true
 check_untyped_defs = false
 warn_redundant_casts = true
 warn_unused_ignores = true
-exclude = ["\\.venv", "\\.venv-ci", "build", "dist", "Release", "temp"]
+exclude = ["\\.venv", "\\.venv-ci", "build", "\\.build", "dist", "runtime", "temp"]
 

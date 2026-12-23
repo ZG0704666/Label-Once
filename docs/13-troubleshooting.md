@@ -31,7 +31,7 @@ Error loading "...\torch\lib\c10.dll" or one of its dependencies.
 **处理**
 
 - 本仓库测试已改为注入假 `ultralytics`，CI 不再安装 torch；
-- 成品后端由 `Backend.spec` 强制使用 `C:\Windows\System32` 的 VS2022 CRT；
+- 成品后端由 `packaging/pyinstaller/Backend.spec` 强制使用 `C:\Windows\System32` 的 VS2022 CRT；
 - 本地完整环境：安装最新 [VC++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe)，或使用 `requirements.lock.txt` 中的 `torch==2.11.0+cu128`；
 - 若仍失败，检查是否有多个 Python/conda 环境混用，清理 `torch` 后重装。
 
@@ -54,13 +54,13 @@ Error loading "...\torch\lib\c10.dll" or one of its dependencies.
 
 ### 2.1 “未找到 backend/backend.exe”
 
-**原因**：WPF 在成品模式下找不到后端，且向上没有找到 `backend_launch.py`。
+**原因**：WPF 在成品模式下找不到后端，且向上没有找到 `src/python/backend/backend_launch.py`。
 
 **处理**：
 
 - 确认发布目录包含 `backend/backend.exe`；
 - 或设置 `LABELONCE_BACKEND` 指向后端；
-- 源码模式设置 `LABELONCE_SOURCE` 指向仓库根目录；
+- 源码模式设置 `LABELONCE_SOURCE` 指向 `src/python`（脚本已自动设置）；
 - 设置 `LABELONCE_PYTHON` 指向 Python 3.10 解释器。
 
 ### 2.2 “业务后端已退出”
@@ -111,7 +111,7 @@ Error loading "...\torch\lib\c10.dll" or one of its dependencies.
 
 - 几何/标签/图片内容变化会撤销确认，这是设计行为；
 - 原样保存不会撤销；
-- 重新按 `F` 确认即可。
+- 重新按 `F` 或点击“完成（F）”保存并确认即可（确认后会自动进入下一张待完成图）。
 
 ### 3.4 空图片没有进入数据集
 
@@ -273,7 +273,7 @@ python -m pip install ultralytics==8.4.161
 
 ### 7.1 `dotnet` 找不到 SDK
 
-- `desktop/global.json` 需要 10.0.x；
+- `global.json` 需要 10.0.x；
 - 使用 `.tools/dotnet/dotnet.exe` 或安装 .NET 10 SDK；
 - 检查 `dotnet --list-sdks`。
 
@@ -285,15 +285,15 @@ python -m pip install ultralytics==8.4.161
 ### 7.3 打包后后端启动失败
 
 - 检查 `backend/backend.exe` 是否存在；
-- 检查 CRT 是否来自 System32（`Backend.spec`）；
+- 检查 CRT 是否来自 System32（`packaging/pyinstaller/Backend.spec`）；
 - 在干净机器上复现，查看 stderr；
-- 确认 `models/`、`sam/` 随包分发。
+- 如需 AI 验收，确认 `dist/TrainStudio-WPF/models/`、`dist/TrainStudio-WPF/sam/` 已放入对应权重（可从 `runtime/weights/` 复制）。
 
 ### 7.4 只复制 EXE 无法运行
 
 - WPF 是 self-contained，但依赖同目录运行库；
 - 后端、模型、配置都在相邻目录；
-- 分发整个 `Release/TrainStudio-WPF/`。
+- 分发整个 `dist/TrainStudio-WPF/`。
 
 ---
 

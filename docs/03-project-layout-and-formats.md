@@ -232,10 +232,10 @@ names:
 └── wpf.json        # WPF 材质/首页偏好
 ```
 
-`studio/config.py` 还定义了：
+`src/python/studio/config.py` 还定义了：
 
-- `APP_ROOT`：冻结时为可执行文件目录，源码时为仓库根目录；
-- `model_paths(sam=False)`：扫描 `APP_ROOT/models`、`APP_ROOT/../models`（SAM 则扫描 `sam`）；
+- `APP_ROOT`：冻结时为可执行文件目录，源码时为 `src/python`；
+- `model_paths(sam=False)`：冻结时扫描发布目录的 `models/`、`sam/`；源码时扫描 `runtime/weights/models/`、`runtime/weights/sam/`；
 - `ADVANCED` / `AUGMENTS`：默认训练超参与增强参数（优化器固定 `AdamW`）。
 
 ---

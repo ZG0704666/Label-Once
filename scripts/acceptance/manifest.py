@@ -5,9 +5,9 @@ from datetime import datetime
 from pathlib import Path
 
 source = Path(__file__).resolve().parents[2]
-root = source.parents[1]
-release = root / "Release/TrainStudio-WPF"
-evidence = source / "acceptance/wpf/frozen"
+root = source
+release = root / "dist/TrainStudio-WPF"
+evidence = root / "build/acceptance/wpf/frozen"
 
 
 def record(path):
@@ -31,15 +31,16 @@ files = [p for p in release.rglob("*") if p.is_file() and p.name != "交付清�
 artifacts = [release / name for name in ("LabelOnce.exe", "LabelOnce.dll", "LabelOnce.Core.dll",
               "backend/backend.exe", "README.md", "WPF_ACCEPTANCE.md", "requirements.lock.txt")]
 artifacts += sorted((release / "models").glob("*.pt")) + sorted((release / "sam").glob("*.pt"))
-code = [source / name for name in ("studio/bridge.py", "studio/service.py", "studio/processes.py",
-        "backend/backend_launch.py", "Backend.spec", "desktop/global.json")]
-code += [p for p in (source / "desktop").rglob("*")
+code = [root / name for name in ("src/python/studio/bridge.py", "src/python/studio/service.py",
+        "src/python/studio/processes.py", "src/python/backend/backend_launch.py",
+        "packaging/pyinstaller/Backend.spec", "global.json")]
+code += [p for p in (root / "src/desktop").rglob("*")
          if p.is_file() and p.suffix in (".cs", ".xaml", ".csproj", ".ps1")
-         and not {"obj", "bin"}.intersection(p.relative_to(source).parts)]
+         and not {"obj", "bin"}.intersection(p.relative_to(root).parts)]
 manifest = {
     "created_at": datetime.now().astimezone().isoformat(),
-    "application": "Label Once WPF", "source": source.relative_to(root).as_posix(),
-    "release": release.relative_to(root).as_posix(), "entry": "Release/TrainStudio-WPF/LabelOnce.exe",
+    "application": "Label Once WPF", "source": ".",
+    "release": release.relative_to(root).as_posix(), "entry": "dist/TrainStudio-WPF/LabelOnce.exe",
     "runtime": "Windows x64 self-contained; frozen Python backend; no Conda activation required",
     "development": {"conda": "labelonce", "python": "3.10 x64", "dotnet_sdk": "10.0.403",
                     "wpf_ui": "4.3.0", "communitytoolkit_mvvm": "8.4.2",

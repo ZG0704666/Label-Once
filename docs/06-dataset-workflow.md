@@ -2,7 +2,7 @@
 
 数据集是把“已复核标注”冻结成可训练、可复现的实验输入。Label Once 的数据集是不可变版本：每次创建/整合都会生成新目录，激活指针单独维护。
 
-实现位置：`studio/dataset.py`、`studio/merge.py`、`studio/review.py`。
+实现位置：`src/python/studio/dataset.py`、`src/python/studio/merge.py`、`src/python/studio/review.py`。
 
 ---
 

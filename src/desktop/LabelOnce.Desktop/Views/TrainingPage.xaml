@@ -1,0 +1,244 @@
+<views:StudioPage x:Class="LabelOnce.Desktop.Views.TrainingPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml" xmlns:local="clr-namespace:LabelOnce.Desktop.Controls" xmlns:views="clr-namespace:LabelOnce.Desktop.Views">
+  <Grid>
+    <!-- Step 1-3: a single calm column to confirm dataset/parameters before any results exist. -->
+    <ScrollViewer x:Name="ConfigView" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel x:Name="ConfigBody" MaxWidth="840" Margin="24" HorizontalAlignment="Stretch">
+        <Grid Margin="0,0,0,14">
+          <StackPanel>
+            <TextBlock Text="训练" Style="{StaticResource PageTitle}"/>
+            <TextBlock Text="按顺序确认数据集版本和参数，再开始训练。运行曲线与实验记录会在开始后出现。" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+          </StackPanel>
+          <Button HorizontalAlignment="Right" VerticalAlignment="Top" Click="ShowResults">
+            <Button.Style>
+              <Style TargetType="Button" BasedOn="{StaticResource Quiet}">
+                <Setter Property="Visibility" Value="Visible"/>
+                <Style.Triggers><DataTrigger Binding="{Binding HasExperiments}" Value="False"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+              </Style>
+            </Button.Style>
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Text="&#xE9D9;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding Experiments.Count, StringFormat=已有 {0} 条实验记录 · 查看曲线}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+        </Grid>
+
+        <!-- 1. Dataset version -->
+        <Border Style="{StaticResource PanelCard}" Margin="0,0,0,10">
+          <StackPanel>
+            <DockPanel>
+              <Border Width="26" Height="26" CornerRadius="13" Background="{DynamicResource Accent}" VerticalAlignment="Top">
+                <TextBlock Text="1" Foreground="{DynamicResource OnAccent}" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+              <StackPanel Margin="10,0,0,0">
+                <TextBlock Text="数据集版本" FontWeight="SemiBold" FontSize="15"/>
+                <TextBlock Text="选择要用于训练的数据集划分；可先调整版本或整合多个来源。" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+              </StackPanel>
+            </DockPanel>
+            <ComboBox ItemsSource="{Binding Versions}" SelectedItem="{Binding SelectedVersion}" Margin="0,12,0,0" AutomationProperties.Name="训练数据集版本" ToolTip="训练使用的数据集版本"/>
+            <DockPanel Margin="0,10,0,0">
+              <Button DockPanel.Dock="Right" Content="版本操作" Click="VersionMenu" ToolTip="重新划分、增量版本、激活或整合数据集">
+                <Button.ContextMenu>
+                  <ContextMenu>
+                    <MenuItem Header="重新划分" ToolTip="按当前类别与比例重新生成训练 / 验证划分" Command="{Binding ActionCommand}" CommandParameter="dataset"/>
+                    <MenuItem Header="增量版本" ToolTip="保留已有版本，新建包含新样本的版本" Command="{Binding ActionCommand}" CommandParameter="incremental"/>
+                    <MenuItem Header="激活版本" ToolTip="将所选版本设为当前激活版本" Command="{Binding ActionCommand}" CommandParameter="activate"/>
+                    <Separator/>
+                    <MenuItem Header="整合数据集…" ToolTip="外部 YOLO 目录、跨项目版本或历史版本先预览后写入；类别按名映射只追加" Command="{Binding ActionCommand}" CommandParameter="dataset-merge"/>
+                  </ContextMenu>
+                </Button.ContextMenu>
+              </Button>
+              <TextBlock Text="待完成样本自动排除；空标签需明确完成。" Style="{StaticResource Hint}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
+            </DockPanel>
+          </StackPanel>
+        </Border>
+
+        <!-- 2. Parameters -->
+        <Border Style="{StaticResource PanelCard}" Margin="0,0,0,10">
+          <StackPanel>
+            <DockPanel>
+              <Border Width="26" Height="26" CornerRadius="13" Background="{DynamicResource Accent}" VerticalAlignment="Top">
+                <TextBlock Text="2" Foreground="{DynamicResource OnAccent}" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+              <StackPanel Margin="10,0,0,0">
+                <TextBlock Text="确认训练参数" FontWeight="SemiBold" FontSize="15"/>
+                <TextBlock Text="日常训练只需确认模型、轮数、Batch 与设备；其余保持默认即可。" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+              </StackPanel>
+            </DockPanel>
+            <TextBlock Text="初始模型" Style="{StaticResource FieldLabel}" Margin="0,12,0,4"/>
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Content="浏览权重" ToolTip="选择本地 .pt 权重" Command="{Binding ActionCommand}" CommandParameter="model-browse" Margin="8,0,0,0"/>
+              <ComboBox IsEditable="True" ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel}" AutomationProperties.Name="初始模型" ToolTip="从已有权重微调，或选择预训练模型"/>
+            </DockPanel>
+            <UniformGrid Columns="3" Margin="0,12,0,0">
+              <StackPanel Margin="0,0,8,0">
+                <TextBlock Text="轮数" Style="{StaticResource FieldLabel}"/>
+                <ui:TextBox Text="{Binding Epochs,UpdateSourceTrigger=PropertyChanged}" ToolTip="训练总轮数：小数据集 50-100，大数据集 100-300" AutomationProperties.Name="轮数" Margin="0,4,0,0"/>
+              </StackPanel>
+              <StackPanel Margin="4,0,4,0">
+                <TextBlock Text="Batch" Style="{StaticResource FieldLabel}"/>
+                <ui:TextBox Text="{Binding Batch,UpdateSourceTrigger=PropertyChanged}" ToolTip="每轮送入的图片数；显存不足时调小（常用 8 / 16 / 32）" AutomationProperties.Name="Batch" Margin="0,4,0,0"/>
+              </StackPanel>
+              <StackPanel Margin="8,0,0,0">
+                <TextBlock Text="设备" Style="{StaticResource FieldLabel}"/>
+                <ComboBox IsEditable="True" ItemsSource="{Binding Devices}" Text="{Binding Device}" ToolTip="cpu / 0（第一块 GPU）/ 0,1（多卡）" AutomationProperties.Name="训练设备" Margin="0,4,0,0"/>
+              </StackPanel>
+            </UniformGrid>
+            <Expander Header="高级设置 · 学习率 / 输入尺寸 / 增强 / 预设" Margin="0,12,0,0" IsExpanded="False">
+              <StackPanel Margin="0,6,0,0">
+                <UniformGrid Columns="2">
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock Text="学习率" Style="{StaticResource FieldLabel}"/>
+                    <ui:TextBox Text="{Binding LearningRate,UpdateSourceTrigger=PropertyChanged}" ToolTip="默认 0.001；微调可降到 0.0001" AutomationProperties.Name="学习率" Margin="0,4,0,0"/>
+                  </StackPanel>
+                  <StackPanel Margin="8,0,0,0">
+                    <TextBlock Text="输入尺寸" Style="{StaticResource FieldLabel}"/>
+                    <ui:TextBox Text="{Binding Imgsz,UpdateSourceTrigger=PropertyChanged}" ToolTip="训练分辨率（640 常用）；越大越准越慢" AutomationProperties.Name="输入尺寸" Margin="0,4,0,0"/>
+                  </StackPanel>
+                </UniformGrid>
+                <local:ActionPanel Margin="0,10,0,0">
+                  <Button Content="高级参数" Command="{Binding ActionCommand}" CommandParameter="advanced"/>
+                  <Button Content="数据增强" Command="{Binding ActionCommand}" CommandParameter="augments"/>
+                  <Button Content="恢复默认" Command="{Binding ActionCommand}" CommandParameter="defaults"/>
+                  <Button Content="保存预设" Command="{Binding ActionCommand}" CommandParameter="preset-save"/>
+                  <Button Content="加载预设" Command="{Binding ActionCommand}" CommandParameter="preset-load"/>
+                </local:ActionPanel>
+              </StackPanel>
+            </Expander>
+          </StackPanel>
+        </Border>
+
+        <!-- 3. Confirm and start -->
+        <Border Style="{StaticResource PanelCard}">
+          <StackPanel>
+            <DockPanel>
+              <Border Width="26" Height="26" CornerRadius="13" Background="{DynamicResource Accent}" VerticalAlignment="Top">
+                <TextBlock Text="3" Foreground="{DynamicResource OnAccent}" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+              <StackPanel Margin="10,0,0,0">
+                <TextBlock Text="开始训练" FontWeight="SemiBold" FontSize="15"/>
+                <TextBlock TextWrapping="Wrap" Style="{StaticResource Hint}" Margin="0,2,0,0">
+                  <Run Text="数据集版本 "/><Run Text="{Binding SelectedVersion,Mode=OneWay}" FontWeight="SemiBold"/><Run Text=" · 模型 "/><Run Text="{Binding SelectedModel,Mode=OneWay}" FontWeight="SemiBold"/><Run Text=" · "/><Run Text="{Binding Epochs,Mode=OneWay}"/><Run Text=" 轮 · Batch "/><Run Text="{Binding Batch,Mode=OneWay}"/><Run Text=" · 设备 "/><Run Text="{Binding Device,Mode=OneWay}"/>
+                </TextBlock>
+              </StackPanel>
+            </DockPanel>
+            <local:ActionPanel Margin="0,12,0,0">
+              <Button Content="开始训练" Style="{StaticResource Primary}" ToolTip="确认当前配置并开始训练；开始后进入运行与结果视图" Command="{Binding ActionCommand}" CommandParameter="train"/>
+              <Button Content="续训上次" ToolTip="从最近一次训练留下的 last.pt 继续" Command="{Binding ActionCommand}" CommandParameter="train-resume"/>
+            </local:ActionPanel>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- Results appear only after a training run starts (or from the history link above). -->
+    <ScrollViewer x:Name="ResultsView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel x:Name="ResultsBody" MaxWidth="1320" Margin="24" HorizontalAlignment="Stretch">
+        <DockPanel Margin="0,0,0,12">
+          <local:ActionPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+            <Button Content="新建训练" Click="ShowConfig" ToolTip="返回数据集版本与参数配置"/>
+            <Button Content="评测与导出 →" Command="{Binding ActionCommand}" CommandParameter="model-page" Style="{StaticResource Primary}"/>
+          </local:ActionPanel>
+          <StackPanel>
+            <TextBlock Text="训练 · 运行与结果" Style="{StaticResource PageTitle}"/>
+            <TextBlock Text="训练曲线实时更新；历史实验保留在下方，可对比或进入模型页评测。" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+          </StackPanel>
+        </DockPanel>
+
+        <Border Style="{StaticResource PanelCard}" Margin="0,0,0,12">
+          <StackPanel>
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Right" Text="{Binding ActiveRun, StringFormat=当前运行：{0}}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="420">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                    <Setter Property="Visibility" Value="Visible"/>
+                    <Style.Triggers><DataTrigger Binding="{Binding ActiveRun}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="训练曲线" FontWeight="SemiBold" FontSize="15"/>
+                <TextBlock Text="实时验证损失与 mAP50" Style="{StaticResource Hint}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+              </StackPanel>
+            </DockPanel>
+            <Border x:Name="ChartHost" Height="360" Margin="0,10,0,0" Background="{DynamicResource CanvasBg}" CornerRadius="8" ClipToBounds="True">
+              <Grid>
+                <Image Source="{Binding CurveImage}" Stretch="Uniform" Margin="8">
+                  <Image.Style>
+                    <Style TargetType="Image">
+                      <Setter Property="Visibility" Value="Visible"/>
+                      <Style.Triggers><DataTrigger Binding="{Binding HasEpochMetrics}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+                    </Style>
+                  </Image.Style>
+                </Image>
+                <local:TrainingCurve Epochs="{Binding EpochMetrics}">
+                  <local:TrainingCurve.Style>
+                    <Style TargetType="local:TrainingCurve">
+                      <Setter Property="Visibility" Value="Visible"/>
+                      <Style.Triggers><DataTrigger Binding="{Binding HasEpochMetrics}" Value="False"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+                    </Style>
+                  </local:TrainingCurve.Style>
+                </local:TrainingCurve>
+                <TextBlock Text="训练开始后实时显示曲线" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                  <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                      <Setter Property="Visibility" Value="Collapsed"/>
+                      <Style.Triggers>
+                        <MultiDataTrigger>
+                          <MultiDataTrigger.Conditions>
+                            <Condition Binding="{Binding HasEpochMetrics}" Value="False"/>
+                            <Condition Binding="{Binding HasCurveImage}" Value="False"/>
+                          </MultiDataTrigger.Conditions>
+                          <Setter Property="Visibility" Value="Visible"/>
+                        </MultiDataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </TextBlock.Style>
+                </TextBlock>
+              </Grid>
+            </Border>
+          </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource PanelCard}">
+          <StackPanel>
+            <DockPanel Margin="0,0,0,8">
+              <local:ActionPanel DockPanel.Dock="Right">
+                <Button Content="对比所选实验" ToolTip="在列表中选择至少两个实验后对比" Click="CompareExperiments"/>
+              </local:ActionPanel>
+              <StackPanel>
+                <TextBlock Text="{Binding ExperimentsHeader}" FontWeight="SemiBold" FontSize="15"/>
+                <TextBlock Text="选择历史实验可查看其曲线与指标。" Style="{StaticResource Hint}" Margin="0,2,0,0"/>
+              </StackPanel>
+            </DockPanel>
+            <Border Background="{DynamicResource Bg1}" CornerRadius="8" Padding="4">
+              <Grid>
+                <ListBox x:Name="ExperimentList" ItemsSource="{Binding Experiments}" SelectionMode="Extended" SelectionChanged="ExperimentSelection" MaxHeight="280" Background="Transparent" BorderThickness="0">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel Margin="4,3">
+                        <TextBlock Text="{Binding [experiment_id]}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                          <TextBlock Text="{Binding [status]}" Foreground="{DynamicResource TextSecondary}" FontSize="12"/>
+                          <TextBlock Text="{Binding [dataset_version], StringFormat= · 数据集 {0}}" Foreground="{DynamicResource TextSecondary}" FontSize="12"/>
+                          <TextBlock Text="{Binding [timestamp]}" Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="10,0,0,0"/>
+                        </StackPanel>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Text="暂时还没有实验记录。完成一次训练后，结果会保存在这里。" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12,24">
+                  <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                      <Setter Property="Visibility" Value="Visible"/>
+                      <Style.Triggers><DataTrigger Binding="{Binding HasExperiments}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+                    </Style>
+                  </TextBlock.Style>
+                </TextBlock>
+              </Grid>
+            </Border>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</views:StudioPage>

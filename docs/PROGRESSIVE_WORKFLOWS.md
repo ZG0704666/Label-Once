@@ -93,7 +93,7 @@
 
 - NVIDIA GPU + 可用驱动；
 - `torch` 为 CUDA 版本（`torch.cuda.is_available()` 为 true）；
-- `sam/sam2_t.pt` 存在；
+- `runtime/weights/sam/sam2_t.pt` 存在；
 - `ultralytics==8.4.161`；
 - 能访问 `ultralytics.utils.ASSETS/zidane.jpg`（首次会下载）。
 
@@ -104,14 +104,14 @@ python scripts/checks/check_progressive_gpu.py
 输出：
 
 ```text
-acceptance/progressive_gpu/<uuid>/
+build/acceptance/progressive_gpu/<uuid>/
 ├── project/                  # 验收项目
 ├── bridge-stderr.log
 ├── source.mp4
 ├── extract/                  # 抽帧运行目录
 ├── tracking/                 # 跟踪运行目录
 └── report.json
-acceptance/progressive_gpu/latest.json
+build/acceptance/progressive_gpu/latest.json
 ```
 
 `report.json` 的 `checks` 会列出通过的步骤，例如：
@@ -134,10 +134,10 @@ acceptance/progressive_gpu/latest.json
 
 ```powershell
 python scripts/acceptance/acceptance_frozen_progressive.py `
-  "Release/TrainStudio-WPF" `
-  "acceptance/wpf/frozen/inputs/fixture_04.jpg" `
-  "acceptance/wpf/frozen/inputs/portrait.mp4" `
-  "acceptance/wpf/frozen/progressive"
+  "dist/TrainStudio-WPF" `
+  "build/acceptance/wpf/frozen/inputs/fixture_04.jpg" `
+  "build/acceptance/wpf/frozen/inputs/portrait.mp4" `
+  "build/acceptance/wpf/frozen/progressive"
 ```
 
 它验证：

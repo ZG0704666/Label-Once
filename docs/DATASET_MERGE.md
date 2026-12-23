@@ -8,7 +8,7 @@
 - 冻结基准集不进入训练集；
 - 预览与提交使用同一套计划，结果可解释。
 
-实现：`studio/merge.py`。相关流程见 [数据集版本与整合](./06-dataset-workflow.md)。
+实现：`src/python/studio/merge.py`。相关流程见 [数据集版本与整合](./06-dataset-workflow.md)。
 
 ---
 

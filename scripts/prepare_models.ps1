@@ -1,12 +1,12 @@
-param([string]$ModelSource)
+﻿param([string]$ModelSource)
 $ErrorActionPreference='Stop'
-$sourceRoot = Split-Path $PSScriptRoot -Parent
-if (!$ModelSource) { $ModelSource = Join-Path (Split-Path (Split-Path $sourceRoot -Parent) -Parent) 'Release\TrainStudio-WPF' }
+$RepoRoot = Split-Path $PSScriptRoot -Parent
+if (!$ModelSource) { $ModelSource = Join-Path $RepoRoot 'dist\TrainStudio-WPF' }
 foreach ($folder in @('models','sam')) {
     $weightSource = Join-Path $ModelSource $folder
     if (!(Test-Path -LiteralPath $weightSource)) { throw "Missing model directory: $weightSource" }
-    $weightTarget = Join-Path $sourceRoot $folder
+    $weightTarget = Join-Path $RepoRoot "runtime\weights\$folder"
     New-Item -ItemType Directory -Force -Path $weightTarget | Out-Null
     Get-ChildItem -LiteralPath $weightSource -Filter '*.pt' -File | Copy-Item -Destination $weightTarget
 }
-Write-Host 'External weights ready; excluded by .gitignore.'
+Write-Host 'External weights ready under runtime/weights; excluded by .gitignore.'

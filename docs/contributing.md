@@ -8,13 +8,13 @@
 
 ```powershell
 ./scripts/install.ps1
-./desktop/scripts/start.ps1
+./scripts/start.ps1
 ```
 
 - Python 3.10 x64；
 - .NET 10 SDK；
 - 可选 NVIDIA GPU；
-- 模型权重放 `models/`、`sam/`，不要提交。
+- 模型权重放 `runtime/weights/models/`、`runtime/weights/sam/`，不要提交。
 
 ---
 
@@ -30,7 +30,7 @@ fix: 续训时保留原运行目录
 docs: 新增文档中心与数据格式说明
 ```
 
-- 不提交：模型权重、数据集、`Release/`、`dist/`、`build/`、缓存、日志、训练产物、本地标注副产物。
+- 不提交：模型权重、数据集、`build/`、`dist/`、缓存、日志、训练产物、本地标注副产物。
 
 `.gitignore` 已覆盖主要规则；提交前执行：
 
@@ -45,7 +45,7 @@ git status --short
 ### Python
 
 - 目标版本 3.10；
-- 公共逻辑放 `studio/`，GUI 相关放 `app.py`/`canvas.py` 等；
+- 公共逻辑放 `src/python/studio/`，GUI 相关放 `src/desktop/LabelOnce.Desktop`；
 - `service.py`/`bridge.py` 不导入 Qt；
 - 重型依赖（torch/ultralytics）在任务方法内延迟导入；
 - 文件写入使用 `atomic_write`/`save_json`；
@@ -75,10 +75,10 @@ git status --short
 ```powershell
 python -m pytest -q
 ruff check .
-mypy studio --no-site-packages
+mypy src/python/studio --no-site-packages
 python scripts/checks/check_lock_sync.py
-dotnet build desktop/LabelOnce.sln -c Release
-dotnet test desktop/LabelOnce.Core.Tests -c Release
+dotnet build src/desktop/LabelOnce.sln -c Release
+dotnet test src/desktop/LabelOnce.Core.Tests -c Release
 ```
 
 涉及 WPF 交互时，再运行 [WPF 成品验收](./WPF_ACCEPTANCE.md) 或 `test-desktop.ps1`。
@@ -91,8 +91,8 @@ dotnet test desktop/LabelOnce.Core.Tests -c Release
 - 划分改动覆盖“同组同 split”和确定性；
 - 协议改动覆盖请求/响应/错误帧。
 
-测试布局：纯逻辑 .NET 测试在 `desktop/LabelOnce.Core.Tests`（xUnit，CI 中以 `dotnet test` 运行）；
-`desktop/LabelOnce.Desktop.Tests` 是需要真实桌面与后端的交互式 WPF 验收桩，
+测试布局：纯逻辑 .NET 测试在 `src/desktop/LabelOnce.Core.Tests`（xUnit，CI 中以 `dotnet test` 运行）；
+`src/desktop/LabelOnce.Desktop.Tests` 是需要真实桌面与后端的交互式 WPF 验收桩，
 不在 CI 中运行，改为按文档手工执行。详见 [测试与验收](./12-testing.md)。
 
 ---

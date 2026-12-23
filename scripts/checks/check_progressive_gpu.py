@@ -7,7 +7,7 @@ import sys
 import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT/'src/python'))
 os.environ['YOLO_AUTOINSTALL'] = 'False'
 import cv2
 import numpy as np
@@ -24,12 +24,12 @@ import studio.worker as worker_module
 
 def main():
     assert torch.cuda.is_available(), 'GPU acceptance requires CUDA'
-    out = ROOT/'acceptance'/'progressive_gpu'/uuid.uuid4().hex
+    out = ROOT/'build/acceptance/progressive_gpu'/uuid.uuid4().hex
     out.mkdir(parents=True)
     p = Project(out/'project');p.labels.set_classes(['person'])
     pixels = cv2.resize(cv2.imread(str(ASSETS/'zidane.jpg')), (640,360))
     image = p.images/'input.jpg';cv2.imencode('.jpg', pixels)[1].tofile(image)
-    model = str(ROOT/'sam'/'sam2_t.pt')
+    model = str(ROOT/'runtime/weights/sam/sam2_t.pt')
     report = dict(device=torch.cuda.get_device_name(0), root=str(out), checks=[])
     # Use the actual JSONL boundary, including stdout isolation and cached requests.
     with (out/'bridge-stderr.log').open('w', encoding='utf-8') as err:

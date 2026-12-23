@@ -8,10 +8,10 @@
 
 ```powershell
 ./scripts/install.ps1          # 环境、依赖、.NET SDK、模型权重
-./desktop/scripts/start.ps1    # 编译并启动 WPF
+./scripts/start.ps1    # 编译并启动 WPF
 ```
 
-确保 `models/` 至少有一个 YOLO 权重（如 `yolo11n.pt`），`sam/` 至少有一个 SAM/SAM2 权重（如 `sam2_t.pt`，用于视频跟踪）。
+确保 `runtime/weights/models/` 至少有一个 YOLO 权重（如 `yolo11n.pt`），`runtime/weights/sam/` 至少有一个 SAM/SAM2 权重（如 `sam2_t.pt`，用于视频跟踪）。
 
 ---
 
@@ -62,7 +62,7 @@
 ### 保存与确认
 
 - 保存成功后才切图；
-- `F` = 保存 + 确认（停留当前；跳转用工具栏“完成并下一张”）；
+- `F` / “完成（F）” = 保存 + 确认并自动进入下一张待完成图；空页面即确认无目标（负样本）；
 - 空图片也要保存空 `.txt` 并确认，作为负样本；
 - 修改几何会让已确认状态退回 pending。
 

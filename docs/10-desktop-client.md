@@ -1,6 +1,6 @@
 # WPF 桌面端
 
-WPF 桌面端是当前主界面，位于 `desktop/`。它负责画布交互、页面导航、快捷键和调用 Python 后端；重任务全部交给后端执行。
+WPF 桌面端是当前主界面，位于 `src/desktop/`。它负责画布交互、页面导航、快捷键和调用 Python 后端；重任务全部交给后端执行。
 
 技术栈：
 
@@ -14,9 +14,8 @@ WPF 桌面端是当前主界面，位于 `desktop/`。它负责画布交互、�
 ## 1. 项目结构
 
 ```text
-desktop/
+src/desktop/
 ├── LabelOnce.sln
-├── global.json                 # SDK 10.0.403
 ├── Directory.Build.props
 ├── LabelOnce.Core/
 │   ├── Annotation.cs           # Annotation、AnnotationHistory
@@ -26,14 +25,20 @@ desktop/
 │   ├── MainWindow.xaml(.cs)
 │   ├── ViewModels/StudioViewModel.cs
 │   ├── Controls/AnnotationCanvas.cs
+│   ├── Controls/ClassPalette.cs
 │   ├── Controls/TrainingCurve.cs
 │   ├── Services/BridgeClient.cs
 │   ├── Services/DatasetMergeDialog.cs
 │   ├── Services/UserDialogs.cs
+│   ├── Themes/Dark.xaml / Light.xaml
+│   ├── Views/*.xaml(.cs)        # Home / Library / Annotation / Training / Model / Settings
 │   └── Styles.xaml
+├── LabelOnce.Desktop.LayoutChecks/ # 无头布局/主题/截图断言
 ├── LabelOnce.Core.Tests/       # 控制台几何断言
 └── LabelOnce.Desktop.Tests/    # 真实窗口验收程序
 ```
+
+`global.json` 位于仓库根目录，统一锁定 .NET SDK 10.0.403。
 
 ---
 
@@ -43,15 +48,16 @@ desktop/
 
 | 页面 | 作用 |
 | --- | --- |
-| 首页 | 最近项目、新建/打开、导入、视频入口 |
-| 素材库 | 图片列表、筛选、批次、复核状态 |
-| 标注 | 画布、类别、SAM、轮廓、复核 |
-| 视频 | 打开视频、抽帧、跟踪、暂停纠偏 |
-| 训练 | 数据集版本、参数、预设、训练/续训、整合 |
-| 模型 | 评估、推理、导出、发布门禁 |
-| 设置 | 品牌/Logo、SAM 尺寸、材质、后端诊断与恢复 |
+| 首页 | 渐变 Hero、新建/打开项目、继续当前项目、最近项目、AI 运行时入口 |
+| 素材库 | 图片列表、筛选、批次、复核状态与选中上下文操作 |
+| 标注 | 顶部紧凑工具栏、画布、右侧栈式可折叠面板（类别、SAM、轮廓、复核；含视频抽帧/跟踪/纠偏） |
+| 训练 | 单页双状态：配置态（数据集版本、参数、预设）→ 运行态（训练曲线与实验记录） |
+| 模型 | 推理 / 评估 / 导出 / 发布（发布门禁）四个页签 |
+| 设置 | 通用 / AI 组件 / 标注与模型 / 诊断与恢复四个分类页签，底部统一“保存设置” |
 
-右栏可调宽；窗口宽度小于 1000 DIP 时自动折叠。“侧栏”可手动打开，“专注”扩大画布。
+标注页右栏默认宽度 280 DIP，可拖动调宽；窗口宽度小于 1200 DIP 时默认折叠，可用工具栏“侧栏”手动开关。底部采用浮岛式状态条：忙碌时显示进度与“停止”，短暂提示约 3 秒收起，错误与后端离线状态常驻，空闲时隐藏。
+
+主题主色对齐 X-AnyLabeling：深色 `#0A84FF`、浅色 `#0071E3`；浅色画布使用中性灰底，避免深色块残留。首页 Hero 使用受参考图启发的柔和渐变，深浅色分别保证文字对比度。
 
 ### 模型推理与项目自动标注的区别
 
@@ -73,13 +79,13 @@ desktop/
 | `Ctrl+Z` / `Ctrl+Y` | 撤销/重做 |
 | 方向键 | 微调 |
 | `A` / `D`（按住） | 连续上一张/下一张，松开停止 |
-| `F` | 保存 + 确认（停留当前图片；跳到下一张用工具栏“完成并下一张”） |
+| `F` | 保存 + 确认并自动进入下一张待完成图片；空页面即确认无目标（负样本） |
 | `P` | 多边形绘制，双击完成 |
 | 双击轮廓边 | 插入顶点 |
 | `Q` | 添加 SAM 前景点 |
 | `E` | 添加 SAM 背景点 |
 
-`F` 只在画布获得焦点时生效，避免在输入框中误触；长按不会重复确认。
+`F` 只在画布获得焦点时生效，避免在输入框中误触；长按不会连续完成。当前页即使没有目标标注也会直接完成（确认无目标并作为负样本），随后进入下一张待完成图片。
 
 ---
 
@@ -111,7 +117,7 @@ desktop/
 - 保存失败时编辑保留，可重试；
 - 后端 revision 冲突时提示用户重新打开/解决冲突，不覆盖；
 - `AnnotationChanged()` 会标记 dirty 并同步对象列表；
-- `Save(confirm: true)` 用于 `F` 键，先保存再确认；
+- `Save(confirm: true)` 用于 `F` 键 / “完成（F）”，先保存并确认当前图片（空页面也确认无目标），再自动进入下一张待完成图片；
 - 切图前会 flush 视频草稿（视频模式）；
 - 导入（含视频追踪回填）完成后，自动进入当前批次的“待完成”列表，并打开首张待标注图（底部状态栏显示“已进入待复核批次 · N 张待标注”）。
 
@@ -123,7 +129,7 @@ desktop/
 
 1. 若 `LABELONCE_BACKEND` 指向的文件存在 → 直接启动它，参数 `--bridge`；
 2. 否则查找发布目录 `backend/backend.exe`；
-3. 否则从 `AppContext.BaseDirectory` 向上查找 `backend_launch.py`，进入源码模式：
+3. 否则从 `AppContext.BaseDirectory` 向上查找 `src/python/backend/backend_launch.py`，进入源码模式：
    - Python 解释器：`LABELONCE_PYTHON` 或 `~/anaconda3/envs/labelonce/python.exe`；
    - 参数：`-X utf8 -m studio.bridge`；
 4. 设置 `PYTHONUTF8=1`、`YOLO_AUTOINSTALL=False`；
@@ -188,9 +194,10 @@ desktop/
 
 ## 10. 后端协议
 
-WPF 与后端通过 `StudioService`/`ProcessManager` 协议通信，协议由 `studio/bridge.py` 承载。需要脱离桌面端调试后端时：
+WPF 与后端通过 `StudioService`/`ProcessManager` 协议通信，协议由 `src/python/studio/bridge.py` 承载。需要脱离桌面端调试后端时：
 
 ```powershell
+cd src/python
 python -m studio.bridge
 ```
 
@@ -199,16 +206,16 @@ python -m studio.bridge
 ## 11. 构建与测试
 
 ```powershell
-./desktop/scripts/start.ps1    # 编译并启动
-./desktop/scripts/test.ps1     # Python + Core 几何测试
+./scripts/start.ps1    # 编译并启动
+./scripts/test.ps1     # Python + Core 几何测试
 ```
 
 真实窗口验收：
 
 ```powershell
-./desktop/scripts/test-desktop.ps1 `
-  -Project "./acceptance/wpf/frozen/中文 空格成品项目" `
-  -Fixtures "./acceptance/wpf/frozen/inputs"
+./scripts/test-desktop.ps1 `
+  -Project "./build/acceptance/wpf/frozen/中文 空格成品项目" `
+  -Fixtures "./build/acceptance/wpf/frozen/inputs"
 ```
 
 它会移动鼠标、发送按键并修改指定测试项目，请使用专用验收项目，并在运行时暂停手动操作。

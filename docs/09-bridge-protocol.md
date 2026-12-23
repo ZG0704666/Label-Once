@@ -1,6 +1,6 @@
 # JSONL 桥接协议与任务事件
 
-WPF 桌面端与 Python 后端之间使用**版本化 UTF-8 JSON Lines（JSONL）**协议，通过标准输入/输出通信。协议实现位于 `studio/bridge.py`，客户端实现位于 `desktop/LabelOnce.Desktop/Services/BridgeClient.cs`。
+WPF 桌面端与 Python 后端之间使用**版本化 UTF-8 JSON Lines（JSONL）**协议，通过标准输入/输出通信。协议实现位于 `src/python/studio/bridge.py`，客户端实现位于 `src/desktop/LabelOnce.Desktop/Services/BridgeClient.cs`。
 
 ---
 
@@ -236,7 +236,7 @@ Ultralytics 等库可能在导入/推理时给 logger 挂 `StreamHandler(sys.std
 3. 参数校验失败用 `ValueError`，忙碌/状态冲突用 `RuntimeError`；
 4. 返回可 JSON 序列化的普通结构（`dataclasses.asdict` 或 dict/list）；
 5. 更新本文方法表；
-6. 在 `tests/test_bridge.py` 或对应测试中加入协议级测试。
+6. 在 `src/python/tests/test_bridge.py` 或对应测试中加入协议级测试。
 
 避免在 `dispatch` 中直接 `print`；需要日志时写 stderr 或事件。
 
