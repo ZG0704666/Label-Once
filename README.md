@@ -67,6 +67,7 @@ Label Once 旨在将数据标注、数据集清洗、训练准备、模型推理
 | [测试与验收](./docs/12-testing.md) | Python/.NET 测试矩阵、验收脚本 |
 | [故障排查](./docs/13-troubleshooting.md) | CI、torch、后端、Qt、SAM2、导出等常见问题 |
 | [术语表](./docs/14-glossary.md) | 项目内高频概念与缩写 |
+| [代码地图](./docs/15-code-map.md) | 按 DeepWiki 主题映射源码、脚本与文档 |
 
 端到端流程、数据集整合规范、渐进式验收和 WPF 成品验收也都在 [`docs/`](./docs/README.md) 中。
 

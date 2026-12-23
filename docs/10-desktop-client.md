@@ -34,7 +34,7 @@ src/desktop/
 │   ├── Views/*.xaml(.cs)        # Home / Library / Annotation / Training / Model / Settings
 │   └── Styles.xaml
 ├── LabelOnce.Desktop.LayoutChecks/ # 无头布局/主题/截图断言
-├── LabelOnce.Core.Tests/       # 控制台几何断言
+├── LabelOnce.Core.Tests/       # xUnit 几何/标注单元测试
 └── LabelOnce.Desktop.Tests/    # 真实窗口验收程序
 ```
 

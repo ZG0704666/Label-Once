@@ -105,8 +105,8 @@ Both profiles force the modern System32 VS2022 CRT into the bundle. This prevent
 | --- | --- | --- | --- |
 | `python-tests` | `windows-latest` | 总是 | Python 3.10 + 轻量测试依赖 + `pytest -q` |
 | `python-lint` | `windows-latest` | 总是 | 锁文件同步、`ruff check .`、`mypy src/python/studio` |
-| `dotnet-build` | `windows-latest` | 总是 | `dotnet restore/build LabelOnce.sln -c Release` |
-| `dotnet-test` | `windows-latest` | 总是 | `dotnet test LabelOnce.Core.Tests` |
+| `dotnet-build` | `windows-latest` | 总是 | `dotnet restore/build src/desktop/LabelOnce.sln -c Release` |
+| `dotnet-test` | `windows-latest` | 总是 | `dotnet test src/desktop/LabelOnce.Core.Tests/LabelOnce.Core.Tests.csproj -c Release` |
 | `package-windows` | `windows-latest` | tag 或手动 | 发布 self-contained WPF 并上传 artifact（**仅 WPF 构建冒烟**；可分发的完整成品由 `scripts/build.ps1` 在具备 labelonce 环境的机器上产出） |
 
 `package-windows` 依赖前四个作业；PR 只跑测试与构建，不打正式包。

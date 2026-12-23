@@ -147,7 +147,7 @@ python scripts/acceptance/acceptance_frozen_progressive.py `
 - JSONL 协议、SAM、抽帧、导入、跟踪可用；
 - 结果写入 `report.json` 与 `stderr.log`。
 
-与 `check_progressive_gpu.py` 的区别：后者用源码 `python -m studio.bridge`，前者用打包后的 `backend.exe`，更接近用户环境。
+与 `check_progressive_gpu.py` 的区别：后者在 `src/python` 下用源码 `python -m studio.bridge`，前者用打包后的 `backend.exe`，更接近用户环境。
 
 ---
 

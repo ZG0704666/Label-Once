@@ -280,7 +280,7 @@ python -m pip install ultralytics==8.4.161
 ### 7.2 `RestoreLockedMode` 失败
 
 - `packages.lock.json` 与项目引用不一致；
-- 运行 `dotnet restore --force-evaluate` 更新锁文件，或在允许时去掉 `RestoreLockedMode`。
+- 运行 `dotnet restore src/desktop/LabelOnce.sln --force-evaluate` 更新锁文件，或在允许时去掉 `RestoreLockedMode`。
 
 ### 7.3 打包后后端启动失败
 

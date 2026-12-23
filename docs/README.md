@@ -20,6 +20,7 @@ Label Once（You Only Label Once）是一个面向 Windows 本地部署的 AI �
 | 发布模型前把关 | [发布门禁](./08-release-gate.md) |
 | 改代码 / 修 CI | [构建、打包与 CI](./11-build-release-ci.md) → [测试与验收](./12-testing.md) |
 | 遇到报错 | [故障排查](./13-troubleshooting.md) |
+| 查找代码位置 | [代码地图](./15-code-map.md) |
 
 ---
 
@@ -50,6 +51,7 @@ Label Once（You Only Label Once）是一个面向 Windows 本地部署的 AI �
 - [12 · 测试与验收](./12-testing.md)：Python 测试矩阵、.NET 测试、验收脚本与运行方式。
 - [13 · 故障排查](./13-troubleshooting.md)：CI、torch DLL、后端连接、Qt、SAM2、导出等常见问题。
 - [14 · 术语表](./14-glossary.md)：项目内高频概念与缩写。
+- [15 · 代码地图](./15-code-map.md)：按 DeepWiki 主题映射到源码、脚本与本地文档。
 
 ### 专题与验收文档
 
@@ -79,4 +81,4 @@ Label Once（You Only Label Once）是一个面向 Windows 本地部署的 AI �
 2. 文档中的命令、路径、接口名是否仍与代码一致；
 3. 新增接口是否已加入 [桥接协议方法表](./09-bridge-protocol.md)；
 4. 新增测试是否已加入 [测试矩阵](./12-testing.md)；
-5. 构建脚本引用的文档（`ANNOTATION_TO_TRAINING.md`、`DATASET_MERGE.md`、`PROGRESSIVE_WORKFLOWS.md`、`WPF_ACCEPTANCE.md`）是否仍然存在。
+5. 构建脚本引用的文档（`ANNOTATION_TO_TRAINING.md`、`PROGRESSIVE_WORKFLOWS.md`、`WPF_ACCEPTANCE.md`）是否仍然存在。

@@ -34,6 +34,23 @@ flowchart LR
 2. torch/ultralytics 只在 worker 的具体任务方法中延迟导入，启动桥接进程时不会加载重型 ML 运行时。
 3. 同一时刻只允许一个后台任务；项目切换、类别修改、标注保存等操作在任务忙碌时会被拒绝或要求先停止。
 
+### 1.1 仓库分层
+
+```text
+src/desktop/                 # WPF 解决方案与几何核心
+src/python/studio/           # Python 后端包
+src/python/backend/          # 冻结/worker/源码入口
+src/python/tests/            # Python 测试
+packaging/pyinstaller/       # PyInstaller spec 与 runtime hook
+scripts/                     # 安装、构建、测试、验收脚本
+assets/branding/             # 品牌资源
+runtime/weights/             # 本地权重（忽略提交）
+build/                       # 中间产物、日志与验收证据
+dist/                        # 最终可交付产物
+```
+
+`src/python/studio` 是唯一打包的 Python 库；`src/python/backend/backend_launch.py` 是冻结入口。构建与运行路径的完整映射见 [代码地图](./15-code-map.md)。
+
 ---
 
 ## 2. 进程拓扑
@@ -142,3 +159,4 @@ runs/train_20261026_101500_ab12cd34/
 - [桥接协议与任务事件](./09-bridge-protocol.md)
 - [训练、评估与导出](./07-training-evaluation-export.md)
 - [WPF 桌面端](./10-desktop-client.md)
+- [代码地图（DeepWiki 对齐）](./15-code-map.md)
