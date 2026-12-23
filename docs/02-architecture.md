@@ -20,17 +20,17 @@ flowchart LR
 
 | 层 | 位置 | 职责 |
 | --- | --- | --- |
-| WPF 桌面端 | `desktop/LabelOnce.Desktop` | 交互、画布、快捷键、页面导航、调用后端 |
-| 几何与撤销核心 | `desktop/LabelOnce.Core` | 坐标变换、标注模型、历史记录（纯 .NET，可单测） |
-| 桥接进程 | `studio/bridge.py` | 常驻进程，逐行读写 JSONL，分发 RPC |
-| 业务服务 | `studio/service.py` | 项目状态、标注/复核/数据集/任务编排，不导入 Qt |
-| 任务监督 | `studio/processes.py` | 启动 worker、跟踪事件、取消、控制命令 |
-| 重任务 worker | `studio/worker.py` | 延迟导入 torch/ultralytics，执行训练、推理、导出等 |
-| 公共领域模型 | `studio/domain.py` | `Project`、`Labels`、`Box`、原子写入 |
+| WPF 桌面端 | `src/desktop/LabelOnce.Desktop` | 交互、画布、快捷键、页面导航、调用后端 |
+| 几何与撤销核心 | `src/desktop/LabelOnce.Core` | 坐标变换、标注模型、历史记录（纯 .NET，可单测） |
+| 桥接进程 | `src/python/studio/bridge.py` | 常驻进程，逐行读写 JSONL，分发 RPC |
+| 业务服务 | `src/python/studio/service.py` | 项目状态、标注/复核/数据集/任务编排，不导入 Qt |
+| 任务监督 | `src/python/studio/processes.py` | 启动 worker、跟踪事件、取消、控制命令 |
+| 重任务 worker | `src/python/studio/worker.py` | 延迟导入 torch/ultralytics，执行训练、推理、导出等 |
+| 公共领域模型 | `src/python/studio/domain.py` | `Project`、`Labels`、`Box`、原子写入 |
 
 **关键约束：**
 
-1. `studio/service.py` 与 `studio/bridge.py` 不导入 Qt 或任何 GUI 框架，便于无头测试与被桌面端共用。
+1. `src/python/studio/service.py` 与 `src/python/studio/bridge.py` 不导入 Qt 或任何 GUI 框架，便于无头测试与被桌面端共用。
 2. torch/ultralytics 只在 worker 的具体任务方法中延迟导入，启动桥接进程时不会加载重型 ML 运行时。
 3. 同一时刻只允许一个后台任务；项目切换、类别修改、标注保存等操作在任务忙碌时会被拒绝或要求先停止。
 
@@ -53,11 +53,11 @@ LabelOnce.exe (WPF, self-contained)
 
 ```text
 LabelOnce.exe
-  └─ python -m studio.bridge
+  └─ python -m studio.bridge            # cwd = src/python
        └─ python -m studio.worker task.json
 ```
 
-`BridgeClient` 会向上遍历目录查找 `backend_launch.py` 以定位源码根目录；Python 解释器可通过 `LABELONCE_PYTHON` 指定，默认查找 `~/anaconda3/envs/labelonce/python.exe`。
+`BridgeClient` 会向上遍历目录查找 `src/python/backend/backend_launch.py` 以定位源码根目录；Python 解释器可通过 `LABELONCE_PYTHON` 指定，默认查找 `~/anaconda3/envs/labelonce/python.exe`。
 
 ---
 

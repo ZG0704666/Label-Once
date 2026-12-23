@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/logo.png" width="128" alt="Label Once 图标">
+<img src="assets/branding/logo.png" width="128" alt="Label Once 图标">
 
 # You Only Label Once 你只需标一次
 
@@ -105,39 +105,40 @@ Label Once 旨在将数据标注、数据集清洗、训练准备、模型推理
 
 ```text
 Label Once
-├── backend/             # 后端启动入口（冻结 / worker / 源码模式）
-│   └── backend_launch.py
-├── desktop/             # WPF 桌面端，负责交互与 UI
-├── studio/              # Python 后端，负责标注、训练、评估与数据处理
-├── scripts/             # 构建、环境准备、验证与验收脚本
-│   ├── checks/          # check_*.py 校验脚本（lock 同步、发布门禁、GPU 验证等）
-│   ├── acceptance/      # 验收与打包清单脚本（acceptance_*、manifest、probe）
-│   └── *.ps1 / *.py     # 安装、锁环境、模型准备、端到端验收
-├── tests/               # 自动化测试与回归验证
-├── docs/                # 文档中心（入门、流程、协议、构建、验收）
-├── models/              # 本地模型权重目录（本地保留，不建议提交）
-├── sam/                 # SAM 权重目录（本地保留，不建议提交）
-├── train/               # 训练产物与权重输出目录
-├── requirements.txt     # Python 依赖清单
+├── src/desktop/                 # .NET 10 WPF 桌面端与几何/测试项目
+├── src/python/                  # Python 源码
+│   ├── studio/                  # 标注、训练、评估与数据处理
+│   ├── backend/                 # 冻结 / worker / 源码模式启动入口
+│   └── tests/                   # Python 单元/集成测试
+├── scripts/                     # 构建、环境准备、验证与验收脚本
+│   ├── checks/                  # check_*.py 校验脚本（lock 同步、发布门禁、GPU 验证等）
+│   ├── acceptance/              # 验收与打包清单脚本（acceptance_*、manifest、probe）
+│   └── *.ps1 / *.py             # 安装、锁环境、模型准备、端到端验收
+├── assets/                      # 品牌与演示资产
+├── packaging/                   # PyInstaller spec、runtime hook 与安装配置
+├── runtime/                     # 本地运行时资产（权重等，忽略提交）
+├── build/                       # 中间产物、日志与验收证据（忽略提交）
+├── dist/                        # 最终可交付产物（忽略提交）
+├── docs/                        # 文档中心（入门、流程、协议、构建、验收）
+├── requirements.txt             # Python 依赖清单
 ├── requirements.lock.txt
-├── pyproject.toml       # Python 项目元数据
-├── Backend.spec         # 后端 PyInstaller 配置
-├── README.md            # 项目说明
-├── .gitignore          # Git 忽略规则
-└── Release/            # 本地发布目录（构建产物）
+├── pyproject.toml               # Python 工具与打包配置
+├── global.json                  # .NET SDK 锁定
+├── README.md                    # 项目说明
+└── .gitignore                   # Git 忽略规则
 ```
 
 ---
 
 ## 目录说明
 
-### `desktop/`
+### `src/desktop/`
 
 - .NET WPF 应用
 - 提供标注界面、工作流入口和本地桌面交互
-- 主要产品入口位于：`desktop/LabelOnce.Desktop`
+- 主要产品入口位于：`src/desktop/LabelOnce.Desktop`
 
-### `studio/`
+### `src/python/studio/`
 
 - Python 处理逻辑核心
 - 包含标注、工作区、对象跟踪、分割、训练编排等模块
@@ -150,14 +151,14 @@ Label Once
 - 验证脚本
 - 模型准备脚本
 
-### `models/` 与 `sam/`
+### `runtime/weights/models/` 与 `runtime/weights/sam/`
 
 本目录用于存放本地大模型权重文件。这类文件通常体积较大，通常不适合提交到 GitHub。仓库中已配套 `.gitignore` 规则进行过滤。
 
-### `train/`
+### `build/` 与 `dist/`
 
-- 存放训练输出、检查点与运行时工件
-- 不建议将大规模训练产物直接提交到仓库
+- `build/`：PyInstaller 中间产物、WPF 暂存、日志、UI 截图与验收证据；
+- `dist/`：最终可交付产物，例如 `dist/TrainStudio-WPF/` 与 `dist/ai-components/`。
 
 ---
 
@@ -202,15 +203,15 @@ pip install -r requirements.lock.txt
 WPF 桌面端（当前主界面）：
 
 ```powershell
-./desktop/scripts/start.ps1
+./scripts/start.ps1
 ```
 
 ### 3. 运行发布版
 
-已构建的本地 Release 可直接运行：
+已构建的本地发布目录可直接运行：
 
 ```text
-Release/TrainStudio-WPF/LabelOnce.exe
+dist/TrainStudio-WPF/LabelOnce.exe
 ```
 
 在本地开发中，推荐使用桌面端发布产物来验证 UI 与后端联动。
@@ -228,10 +229,10 @@ Release/TrainStudio-WPF/LabelOnce.exe
 
 ### 构建说明
 
-项目中的桌面端构建逻辑位于 `desktop/`，可以通过命令行发布 App：
+项目中的桌面端构建逻辑位于 `src/desktop/`，可以通过命令行发布 App：
 
 ```powershell
-dotnet publish .\desktop\LabelOnce.Desktop\LabelOnce.Desktop.csproj -c Release -r win-x64 --self-contained true -o .\Release\TrainStudio-WPF
+dotnet publish .\src\desktop\LabelOnce.Desktop\LabelOnce.Desktop.csproj -c Release -r win-x64 --self-contained true -o .\dist\TrainStudio-WPF
 ```
 
 发布产物会生成 win-x64 可执行文件和运行时依赖，适合本地测试和交付。
@@ -251,7 +252,7 @@ dotnet publish .\desktop\LabelOnce.Desktop\LabelOnce.Desktop.csproj -c Release -
 发布目录中，核心可执行文件为：
 
 ```text
-Release/TrainStudio-WPF/LabelOnce.exe
+dist/TrainStudio-WPF/LabelOnce.exe
 ```
 
 该目录应保留完整运行依赖，不建议只复制 EXE 文件单独分发。
@@ -270,8 +271,8 @@ Release/TrainStudio-WPF/LabelOnce.exe
 
 当前仓库已配置 `.gitignore`，重点忽略：
 
-- `models/*.pt`, `models/*.onnx`, `models/*.engine`
-- `sam/*.pt`, `sam/*.pth`, `sam/*.onnx`
+- `runtime/weights/models/*.pt`, `runtime/weights/models/*.onnx`, `runtime/weights/models/*.engine`
+- `runtime/weights/sam/*.pt`, `runtime/weights/sam/*.pth`, `runtime/weights/sam/*.onnx`
 - `__pycache__/`, `.pytest_cache/`, `.mypy_cache/`, `.ruff_cache/`
 - `build/`, `dist/`, `bin/`, `obj/`
 - `runs/`, `outputs/`, `logs/`
@@ -293,7 +294,7 @@ Label Once 适合以下场景：
 
 ## 截图与演示
 
-当前仓库已包含统一应用图标，位于 `assets/logo.png`，并同步用于 WPF 桌面端、Qt 工作台和 Windows 可执行文件图标。后续可以在此处补充实际运行截图或演示 GIF，例如：
+当前仓库已包含统一应用图标，位于 `assets/branding/logo.png`，并同步用于 WPF 桌面端和 Windows 可执行文件图标。后续可以在此处补充实际运行截图或演示 GIF，例如：
 
 ```text
 docs/
@@ -320,7 +321,7 @@ docs/
 提交前请确认：
 
 - 没有包含模型权重、数据集或敏感信息
-- 没有包含 `Release/`、`dist/`、`build/` 等生成目录
+- 没有包含 `dist/`、`build/`、`runtime/` 等生成目录
 - 没有包含 Python 缓存、日志和训练中间文件
 - README、脚本和配置中的项目名称统一为 `Label Once`
 

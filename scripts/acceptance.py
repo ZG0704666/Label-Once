@@ -1,9 +1,9 @@
-"""Real CPU/GPU integration checks; writes evidence under acceptance/."""
+"""Real CPU/GPU integration checks; writes evidence under build/acceptance/."""
 import json
 import os
 import sys
 from pathlib import Path
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src/python'))
 os.environ['YOLO_AUTOINSTALL']='False'
 os.environ['NVIDIA_TF32_OVERRIDE']='0'
 from PIL import Image,ImageDraw
@@ -12,9 +12,9 @@ from studio.dataset import DatasetStore
 from studio.worker import Worker
 
 ROOT=Path(__file__).resolve().parents[1]
-OUT=ROOT/'acceptance'
-OUT.mkdir(exist_ok=True)
-MODEL=str(ROOT/'models'/'yolov8n.pt')
+OUT=ROOT/'build/acceptance'
+OUT.mkdir(parents=True,exist_ok=True)
+MODEL=str(ROOT/'runtime/weights/models/yolov8n.pt')
 
 
 def prepare():

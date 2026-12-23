@@ -12,21 +12,21 @@
 ## 1. 前置条件
 
 ```powershell
-./desktop/scripts/build.ps1
+./scripts/build.ps1
 ```
 
 确认：
 
-- `Release/TrainStudio-WPF/LabelOnce.exe` 存在；
-- `Release/TrainStudio-WPF/backend/backend.exe` 存在；
-- `Release/TrainStudio-WPF/models/`、`sam/` 有权重；
+- `dist/TrainStudio-WPF/LabelOnce.exe` 存在；
+- `dist/TrainStudio-WPF/backend/backend.exe` 存在；
+- 如需 SAM/训练验收，`dist/TrainStudio-WPF/models/`、`dist/TrainStudio-WPF/sam/` 应放入对应权重（可从 `runtime/weights/` 复制）；
 - 测试机有可用 GPU（跟踪/训练/SAM 需要）；
 - 准备专用验收项目，**不要使用真实业务项目**。
 
 验收输入通常放在：
 
 ```text
-acceptance/wpf/frozen/
+build/acceptance/wpf/frozen/
 ├── inputs/
 │   ├── fixture_00.jpg
 │   ├── fixture_04.jpg          # 带 EXIF Orientation=6
@@ -40,10 +40,10 @@ acceptance/wpf/frozen/
 ## 2. 真实窗口验收
 
 ```powershell
-./desktop/scripts/test-desktop.ps1 `
-  -Project "./acceptance/wpf/frozen/中文 空格成品项目" `
-  -Fixtures "./acceptance/wpf/frozen/inputs" `
-  -Output "./acceptance/wpf/frozen/screenshots"
+./scripts/test-desktop.ps1 `
+  -Project "./build/acceptance/wpf/frozen/中文 空格成品项目" `
+  -Fixtures "./build/acceptance/wpf/frozen/inputs" `
+  -Output "./build/acceptance/wpf/frozen/screenshots"
 ```
 
 脚本行为：
@@ -72,7 +72,7 @@ acceptance/wpf/frozen/
 - 跟踪暂停/纠偏/提交；
 - 截图与错误文件。
 
-部分场景通过 `--review-navigation`、`--polygon-contract` 等参数运行，具体以 `desktop/LabelOnce.Desktop.Tests/Program.cs` 为准。
+部分场景通过 `--review-navigation`、`--polygon-contract` 等参数运行，具体以 `src/desktop/LabelOnce.Desktop.Tests/Program.cs` 为准。
 
 ### 2.2 注意事项
 
@@ -87,9 +87,9 @@ acceptance/wpf/frozen/
 
 ```powershell
 python scripts/acceptance/acceptance_frozen.py `
-  "Release/TrainStudio-WPF" `
-  "acceptance/wpf/frozen/inputs" `
-  "acceptance/wpf/frozen/backend"
+  "dist/TrainStudio-WPF" `
+  "build/acceptance/wpf/frozen/inputs" `
+  "build/acceptance/wpf/frozen/backend"
 ```
 
 参数：发布目录、fixtures 目录、输出目录。
@@ -118,7 +118,7 @@ python scripts/acceptance/acceptance_frozen.py `
 输出：
 
 ```text
-acceptance/wpf/frozen/backend/
+build/acceptance/wpf/frozen/backend/
 ├── frozen-report.json
 ├── backend-stderr.log
 ├── appdata/
@@ -143,10 +143,10 @@ acceptance/wpf/frozen/backend/
 
 ```powershell
 python scripts/acceptance/acceptance_frozen_progressive.py `
-  "Release/TrainStudio-WPF" `
-  "acceptance/wpf/frozen/inputs/fixture_04.jpg" `
-  "acceptance/wpf/frozen/inputs/portrait.mp4" `
-  "acceptance/wpf/frozen/progressive"
+  "dist/TrainStudio-WPF" `
+  "build/acceptance/wpf/frozen/inputs/fixture_04.jpg" `
+  "build/acceptance/wpf/frozen/inputs/portrait.mp4" `
+  "build/acceptance/wpf/frozen/progressive"
 ```
 
 聚焦：
@@ -164,8 +164,8 @@ python scripts/acceptance/acceptance_frozen_progressive.py `
 
 ```powershell
 python scripts/acceptance/probe_frozen_engine.py `
-  "Release/TrainStudio-WPF" `
-  "acceptance/wpf/frozen/engine"
+  "dist/TrainStudio-WPF" `
+  "build/acceptance/wpf/frozen/engine"
 ```
 
 用于确认发布包内的 TensorRT 运行时能加载 engine，并输出设备/版本信息。若目标机器没有 TensorRT 或 GPU 架构不同，engine 需要重新导出。
@@ -202,7 +202,7 @@ python scripts/acceptance/probe_frozen_engine.py `
 建议把以下内容随发布记录保存：
 
 ```text
-acceptance/wpf/frozen/
+build/acceptance/wpf/frozen/
 ├── backend/frozen-report.json
 ├── backend/backend-stderr.log
 ├── progressive/report.json
@@ -225,7 +225,7 @@ acceptance/wpf/frozen/
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
-| 后端找不到模型 | `models/` 未复制 | 重新构建/复制 |
+| 后端找不到模型 | `dist/TrainStudio-WPF/models/` 或 `sam/` 未放入权重 | 从 `runtime/weights/` 复制或重新构建 |
 | `hello.models` 指向本机路径 | 环境变量泄漏 | 确认脚本清理 `LABELONCE_*` |
 | 训练 OOM | 显存不足 | 降低 batch/imgsz，关闭其他程序 |
 | TensorRT 导出失败 | 缺 TensorRT/驱动不匹配 | 安装依赖或在目标机重导 |

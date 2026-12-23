@@ -7,6 +7,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[2]
+
 
 def mirror_url(repo, revision, path):
     if not re.fullmatch(r'[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_-][A-Za-z0-9_.-]*', repo):
@@ -75,7 +77,7 @@ def check(assets_dir, remote=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--assets', type=Path, default=Path('dist/ai-components'))
+    parser.add_argument('--assets', type=Path, default=ROOT / 'dist' / 'ai-components')
     parser.add_argument('--remote', action='store_true', help='下载所有镜像资产并校验；会消耗约 3 GB 流量')
     args = parser.parse_args()
     for name in check(args.assets, args.remote):

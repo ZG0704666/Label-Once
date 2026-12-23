@@ -1,7 +1,7 @@
 """Real GPU/worker workflow acceptance. Uses generated fixtures, never user data."""
 import sys
 from pathlib import Path
-sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'src/python'))
 import json
 import time
 from PIL import Image, ImageDraw
@@ -9,7 +9,7 @@ from studio.service import StudioService
 from studio.domain import save_json
 
 source=Path(__file__).resolve().parents[2]
-root=source/'acceptance'/'wpf'
+root=source/'build/acceptance/wpf'
 root.mkdir(parents=True,exist_ok=True)
 events=[]
 service=StudioService(events.append)
@@ -47,14 +47,14 @@ try:
         service.dispatch('annotation.save',{'name':p.name,'boxes':[dict(cls=0,x1=.2,y1=.2,x2=.7,y2=.8)],'confirm':True})
     save_json(service.project.config/'workspace.json',dict(schema=1,image='fixture_01.jpg'))
     dataset,_=task('dataset',dict(ratios=[.7,.2,.1],seed=42))
-    training,_=task('train',dict(model=str(source/'models/yolo11n.pt'),params=dict(epochs=1,batch=2,imgsz=64,device='0',workers=0,amp=False,plots=True,mosaic=0,close_mosaic=0),dataset_version=dataset['version']),600)
+    training,_=task('train',dict(model=str(source/'runtime/weights/models/yolo11n.pt'),params=dict(epochs=1,batch=2,imgsz=64,device='0',workers=0,amp=False,plots=True,mosaic=0,close_mosaic=0),dataset_version=dataset['version']),600)
     model=training['best']
     task('predict',dict(model=model,source=str(fixtures/'fixture_00.jpg'),mode='image',device='0'))
     task('evaluate',dict(model=model,dataset_version=dataset['version'],device='0'))
     for fmt in ('onnx','openvino','torchscript','engine'):
         try:task('export',dict(model=model,format=fmt,params=dict(imgsz=64,batch=1,quantize=32,device='0' if fmt=='engine' else 'cpu')),600)
         except Exception as exc:print(fmt,exc,flush=True)
-    task('sam',dict(model=str(source/'sam/sam2_t.pt'),name='fixture_04.jpg',class_id=0,device='0',imgsz=256,point=[80,50],request='acceptance-exif'))
+    task('sam',dict(model=str(source/'runtime/weights/sam/sam2_t.pt'),name='fixture_04.jpg',class_id=0,device='0',imgsz=256,point=[80,50],request='acceptance-exif'))
     import cv2
     import numpy as np
     for name,size in [('landscape',(320,180)),('portrait',(180,320))]:
@@ -68,7 +68,7 @@ try:
         result,extract=task('extract',dict(video=str(path),interval=.3))
         task('import_video',dict(source_run=extract['run']))
     events.clear()
-    tracking=service.dispatch('task.start',dict(kind='tracking',options=dict(video=str(fixtures/'portrait.mp4'),interval=.2,model=str(source/'sam/sam2_t.pt'),device='0',imgsz=256,targets=[dict(id=0,cls=0,box=[.2,.2,.7,.8])],next_id=1)))
+    tracking=service.dispatch('task.start',dict(kind='tracking',options=dict(video=str(fixtures/'portrait.mp4'),interval=.2,model=str(source/'runtime/weights/sam/sam2_t.pt'),device='0',imgsz=256,targets=[dict(id=0,cls=0,box=[.2,.2,.7,.8])],next_id=1)))
     deadline=time.time()+120
     paused=None
     run_dir=Path(tracking['run'])

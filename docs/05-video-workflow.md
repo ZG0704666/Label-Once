@@ -5,7 +5,7 @@ Label Once 的视频流程分为两条互相衔接的路径：
 1. **抽帧**：按时间戳或固定帧间隔从视频导出图片，形成可人工标注的批次；
 2. **跟踪**：在已标注的起始帧上初始化目标，用 SAM2 沿视频连续跟踪，暂停纠偏后把结果回填到抽帧图片或导出新批次。
 
-相关实现：`studio/video_sampling.py`、`studio/tracking.py`、`studio/tracking_backfill.py`、`studio/review.py`。
+相关实现：`src/python/studio/video_sampling.py`、`src/python/studio/tracking.py`、`src/python/studio/tracking_backfill.py`、`src/python/studio/review.py`。
 
 ---
 
@@ -95,7 +95,7 @@ analyzing -> complete
 ### 2.1 依赖与约束
 
 - 固定 `ultralytics==8.4.161`；版本不符会直接报错，因为内部使用了该版本的 `SAM2VideoPredictor` 结构与 mask 维度约定；
-- 模型权重来自 `sam/` 或项目 `Model/`；
+- 模型权重来自 `runtime/weights/sam/` 或项目 `Model/`；
 - 初始目标数量建议 1–32，初始目标 ID 建议在 `[0,32)`；commit 之后可使用任意终身目标编号（例如 40），同一时刻活跃目标 ≤32；
 - 起始帧必须在视频范围内；
 - 同一时间只运行一个任务。
@@ -115,7 +115,7 @@ analyzing -> complete
 
 ### 2.3 质量门（quality gate）
 
-每帧跟踪结果都会与上一帧比较，默认阈值在 `studio/tracking.py` 的 `QUALITY`：
+每帧跟踪结果都会与上一帧比较，默认阈值在 `src/python/studio/tracking.py` 的 `QUALITY`：
 
 | 指标 | 默认值 | 触发原因 |
 | --- | --- | --- |

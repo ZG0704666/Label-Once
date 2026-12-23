@@ -1,1 +1,1 @@
-& "$PSScriptRoot\..\desktop\scripts\setup.ps1"
+﻿& (Join-Path $PSScriptRoot 'setup.ps1')

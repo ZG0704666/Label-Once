@@ -1,6 +1,6 @@
 # WPF 桌面端
 
-WPF 桌面端是当前主界面，位于 `desktop/`。它负责画布交互、页面导航、快捷键和调用 Python 后端；重任务全部交给后端执行。
+WPF 桌面端是当前主界面，位于 `src/desktop/`。它负责画布交互、页面导航、快捷键和调用 Python 后端；重任务全部交给后端执行。
 
 技术栈：
 
@@ -14,9 +14,8 @@ WPF 桌面端是当前主界面，位于 `desktop/`。它负责画布交互、�
 ## 1. 项目结构
 
 ```text
-desktop/
+src/desktop/
 ├── LabelOnce.sln
-├── global.json                 # SDK 10.0.403
 ├── Directory.Build.props
 ├── LabelOnce.Core/
 │   ├── Annotation.cs           # Annotation、AnnotationHistory
@@ -38,6 +37,8 @@ desktop/
 ├── LabelOnce.Core.Tests/       # 控制台几何断言
 └── LabelOnce.Desktop.Tests/    # 真实窗口验收程序
 ```
+
+`global.json` 位于仓库根目录，统一锁定 .NET SDK 10.0.403。
 
 ---
 
@@ -128,7 +129,7 @@ desktop/
 
 1. 若 `LABELONCE_BACKEND` 指向的文件存在 → 直接启动它，参数 `--bridge`；
 2. 否则查找发布目录 `backend/backend.exe`；
-3. 否则从 `AppContext.BaseDirectory` 向上查找 `backend_launch.py`，进入源码模式：
+3. 否则从 `AppContext.BaseDirectory` 向上查找 `src/python/backend/backend_launch.py`，进入源码模式：
    - Python 解释器：`LABELONCE_PYTHON` 或 `~/anaconda3/envs/labelonce/python.exe`；
    - 参数：`-X utf8 -m studio.bridge`；
 4. 设置 `PYTHONUTF8=1`、`YOLO_AUTOINSTALL=False`；
@@ -193,9 +194,10 @@ desktop/
 
 ## 10. 后端协议
 
-WPF 与后端通过 `StudioService`/`ProcessManager` 协议通信，协议由 `studio/bridge.py` 承载。需要脱离桌面端调试后端时：
+WPF 与后端通过 `StudioService`/`ProcessManager` 协议通信，协议由 `src/python/studio/bridge.py` 承载。需要脱离桌面端调试后端时：
 
 ```powershell
+cd src/python
 python -m studio.bridge
 ```
 
@@ -204,16 +206,16 @@ python -m studio.bridge
 ## 11. 构建与测试
 
 ```powershell
-./desktop/scripts/start.ps1    # 编译并启动
-./desktop/scripts/test.ps1     # Python + Core 几何测试
+./scripts/start.ps1    # 编译并启动
+./scripts/test.ps1     # Python + Core 几何测试
 ```
 
 真实窗口验收：
 
 ```powershell
-./desktop/scripts/test-desktop.ps1 `
-  -Project "./acceptance/wpf/frozen/中文 空格成品项目" `
-  -Fixtures "./acceptance/wpf/frozen/inputs"
+./scripts/test-desktop.ps1 `
+  -Project "./build/acceptance/wpf/frozen/中文 空格成品项目" `
+  -Fixtures "./build/acceptance/wpf/frozen/inputs"
 ```
 
 它会移动鼠标、发送按键并修改指定测试项目，请使用专用验收项目，并在运行时暂停手动操作。

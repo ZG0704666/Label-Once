@@ -13,10 +13,13 @@ env/
 .env.*
 !.env.example
 
-# Python / .NET build output
-build/
+# Build output and generated assets
+/build/
 /.build/
-dist/
+/dist/
+/runtime/*
+!/runtime/README.md
+/.tools/
 *.egg-info/
 **/bin/
 **/obj/
@@ -24,8 +27,6 @@ dist/
 TestResults/
 
 # Local runtime output
-/Release/
-/temp/
 /runs/
 /outputs/
 /checkpoints/
@@ -56,14 +57,6 @@ TestResults/
 **/*.tflite
 **/*.weights
 
-# Local model and training directories
-/models/*
-!/models/README.md
-/sam/*
-!/sam/README.md
-/train/weights/*
-!/train/weights/.gitkeep
-
 # IDE and OS files
 .idea/
 .vscode/*
@@ -80,5 +73,3 @@ Desktop.ini
 *.pfx
 credentials.json
 secrets.json
-/acceptance
-.tools

@@ -9,7 +9,7 @@ as target 40 while paused.
 import json, os, sys, uuid
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]; sys.path.insert(0, str(ROOT))
+ROOT = Path(__file__).resolve().parents[2]; sys.path.insert(0, str(ROOT/'src/python'))
 os.environ['YOLO_AUTOINSTALL'] = 'False'
 import cv2
 import numpy as np
@@ -27,14 +27,14 @@ def norm(r, w=640, h=360):
 
 def main():
     assert torch.cuda.is_available(), 'GPU acceptance requires CUDA'
-    out = ROOT/'acceptance'/'multi_target_gpu'/uuid.uuid4().hex; out.mkdir(parents=True)
+    out = ROOT/'build/acceptance/multi_target_gpu'/uuid.uuid4().hex; out.mkdir(parents=True)
     p = Project(out/'project'); p.labels.set_classes(['person', 'car'])
     video = out/'video.mp4'; writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*'mp4v'), 10, (640, 360))
     pixels = np.empty((360, 640, 3), np.uint8)
     for frame in range(40):
         draw(pixels, frame); writer.write(pixels)
     writer.release()
-    task = dict(kind='tracking', run=str(out/'tracking'), project=str(p.root), video=str(video), model=str(ROOT/'sam'/'sam2_t.pt'),
+    task = dict(kind='tracking', run=str(out/'tracking'), project=str(p.root), video=str(video), model=str(ROOT/'runtime/weights/sam/sam2_t.pt'),
                 device='0', imgsz=1024, interval=.2, classes=['person', 'car'], session='gpu-multi', start_frame=0,
                 targets=[dict(id=7, cls=0, object_id='person-a', box=norm(LEFT)),
                          dict(id=8, cls=0, object_id='person-b', box=norm(RIGHT))],

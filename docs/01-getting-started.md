@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 操作系统 | Windows 10 / 11 x64 | 桌面端为 WPF，后端脚本使用 PowerShell |
 | Python | 3.10 x64 | `pyproject.toml` 限定 `>=3.10,<3.11` |
-| .NET SDK | 10.0.x | `desktop/global.json` 锁定 10.0.403，`rollForward: latestFeature` |
+| .NET SDK | 10.0.x | `global.json` 锁定 10.0.403，`rollForward: latestFeature` |
 | GPU | 可选 | NVIDIA GPU + 对应驱动；CPU 可完成标注、抽帧和部分推理 |
 | 磁盘 | 建议充足 | 模型权重、视频帧、数据集版本会占用较大空间 |
 
@@ -27,7 +27,7 @@
 ./scripts/install.ps1
 ```
 
-`scripts/install.ps1` 会转调 `desktop/scripts/setup.ps1`，主要步骤：
+`scripts/install.ps1` 会转调 `scripts/setup.ps1`，主要步骤：
 
 1. 通过 Conda 创建名为 `labelonce` 的 Python 3.10 环境；
 2. 从 PyTorch cu128 源安装 `torch==2.11.0`、`torchvision==0.26.0`；
@@ -62,17 +62,17 @@ python -m pytest -q
 
 ## 3. 模型权重
 
-权重不进入 Git。`models/` 与 `sam/` 仅保留 `README.md`，其余 `*.pt` 被 `.gitignore` 忽略。
+权重不进入 Git。`runtime/` 仅保留 `README.md`，其下 `weights/models` 与 `weights/sam` 中的 `*.pt` 由 `.gitignore` 忽略。
 
 ```powershell
-# 从配套成品目录复制（默认 ../Release/TrainStudio）
+# 从配套成品目录复制（默认 dist/TrainStudio-WPF）
 ./scripts/prepare_models.ps1
 
 # 或显式指定来源
-./scripts/prepare_models.ps1 -ModelSource "D:\LabelOnce\Release\TrainStudio"
+./scripts/prepare_models.ps1 -ModelSource "D:\LabelOnce\dist\TrainStudio-WPF"
 ```
 
-脚本会把来源目录下 `models/*.pt` 和 `sam/*.pt` 复制到仓库对应目录。常见权重：
+脚本会把来源目录下 `runtime/weights/models/*.pt` 和 `runtime/weights/sam/*.pt` 复制到仓库对应目录。常见权重：
 
 - YOLO 检测/分割权重：`yolo11n.pt`、自定义训练产物；
 - SAM/SAM2 权重：用于交互式分割或视频跟踪；
@@ -92,20 +92,20 @@ python -m pytest -q
 python -m studio.bridge
 ```
 
-worker/DDP 子进程入口在 `backend_launch.py`，详见 [架构总览](./02-architecture.md)。
+运行时入口在 `src/python/backend/backend_launch.py`，详见 [架构总览](./02-architecture.md)。
 
 ### 4.2 源码启动 WPF 桌面端（当前主界面）
 
 ```powershell
 # 编译并启动；可选传入项目目录
-./desktop/scripts/start.ps1
-./desktop/scripts/start.ps1 -Project "D:\data\我的项目"
+./scripts/start.ps1
+./scripts/start.ps1 -Project "D:\data\我的项目"
 ```
 
-脚本会执行 `dotnet build desktop/LabelOnce.sln -c Release`，然后启动：
+脚本会执行 `dotnet build src/desktop/LabelOnce.sln -c Release`，然后启动：
 
 ```text
-desktop/LabelOnce.Desktop/bin/Release/net10.0-windows/LabelOnce.exe
+src/desktop/LabelOnce.Desktop/bin/Release/net10.0-windows/win-x64/LabelOnce.exe
 ```
 
 WPF 启动时会通过 `BridgeClient` 拉起 Python 后端：
@@ -117,7 +117,7 @@ WPF 启动时会通过 `BridgeClient` 拉起 Python 后端：
 ### 4.3 运行已构建的成品
 
 ```text
-Release/TrainStudio-WPF/LabelOnce.exe
+dist/TrainStudio-WPF/LabelOnce.exe
 ```
 
 分发时必须复制**整个目录**，保留 backend/ 和全部运行库；轻量主包不含 AI 运行时或权重。构建方法见 [构建、打包与 CI](./11-build-release-ci.md)。
@@ -153,20 +153,20 @@ Release/TrainStudio-WPF/LabelOnce.exe
 
 ```text
 Label Once/
-├── desktop/            # .NET 10 WPF 桌面端与几何/测试项目
-├── backend/            # 冻结后端 / worker 启动入口
-│   └── backend_launch.py
-├── studio/             # Python 后端：领域模型、服务、任务、视觉流水线
-├── scripts/            # 安装、构建、模型准备、验收与门禁脚本
-│   ├── checks/         # check_*.py 校验脚本（lock 同步、发布门禁、GPU 验证）
-│   └── acceptance/     # acceptance_*、manifest、probe 验收与打包清单脚本
-├── tests/              # Python 测试
-├── docs/               # 文档中心（本目录）
-├── models/             # 本地 YOLO 权重（忽略提交）
-├── sam/                # 本地 SAM/SAM2 权重（忽略提交）
-├── train/              # 训练产物目录
-├── Release/            # 本地发布产物（忽略提交）
-└── Backend.spec        # 后端 PyInstaller 配置
+├── src/desktop/            # .NET 10 WPF 桌面端与几何/测试项目
+├── src/python/             # Python 源码
+│   ├── studio/             # Python 后端：领域模型、服务、任务、视觉流水线
+│   ├── backend/            # 冻结后端 / worker 启动入口
+│   └── tests/              # Python 测试
+├── scripts/                # 安装、构建、模型准备、验收与门禁脚本
+│   ├── checks/             # check_*.py 校验脚本（lock 同步、发布门禁、GPU 验证等）
+│   └── acceptance/         # acceptance_*、manifest、probe 验收与打包清单脚本
+├── docs/                   # 文档中心（本目录）
+├── assets/                 # 品牌与演示资产
+├── packaging/              # PyInstaller spec、runtime hook 与安装配置
+├── runtime/                # 本地运行时资产（权重等，忽略提交）
+├── build/                  # 中间产物、日志与验收证据（忽略提交）
+└── dist/                   # 最终可交付产物（忽略提交）
 ```
 
 ---

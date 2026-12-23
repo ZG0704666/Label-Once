@@ -2,10 +2,10 @@
 
 Label Once 的验证分为四层：
 
-1. Python 单元/集成测试（`tests/`）；
+1. Python 单元/集成测试（`src/python/tests/`）；
 2. .NET 几何测试（`LabelOnce.Core.Tests`）；
 3. WPF 真实窗口验收（`LabelOnce.Desktop.Tests`）；
-4. 人工/脚本验收（`scripts/check_*.py`、`scripts/acceptance/acceptance_*.py`）。
+4. 人工/脚本验收（`scripts/checks/check_*.py`、`scripts/acceptance/acceptance_*.py`）。
 
 ---
 
@@ -72,7 +72,7 @@ class FakeYOLO:
 `LabelOnce.Core.Tests` 已迁移为 **xUnit** 单元测试项目，用 `dotnet test` 运行：
 
 ```powershell
-dotnet test desktop/LabelOnce.Core.Tests -c Release
+dotnet test src/desktop/LabelOnce.Core.Tests -c Release
 ```
 
 覆盖：
@@ -84,7 +84,7 @@ dotnet test desktop/LabelOnce.Core.Tests -c Release
 
 原先的控制台断言程序（`Program.cs` + `Check()`）已由 `ViewportTests.cs`、`AnnotationHistoryTests.cs` 取代：矩阵用例保留为穷举 `[Theory]`，状态转移规则拆成独立命名用例，单个失败不再掩盖其余用例。CI 的 `dotnet-test` 作业会自动运行它。
 
-`desktop/scripts/test.ps1` 会先跑 Python 测试，再跑该几何测试。
+`scripts/test.ps1` 会先跑 Python 测试，再跑该几何测试。
 
 ---
 
@@ -102,10 +102,10 @@ dotnet test desktop/LabelOnce.Core.Tests -c Release
 运行：
 
 ```powershell
-./desktop/scripts/test-desktop.ps1 `
-  -Project "./acceptance/wpf/frozen/中文 空格成品项目" `
-  -Fixtures "./acceptance/wpf/frozen/inputs" `
-  -Output "./acceptance/wpf/frozen/screenshots"
+./scripts/test-desktop.ps1 `
+  -Project "./build/acceptance/wpf/frozen/中文 空格成品项目" `
+  -Fixtures "./build/acceptance/wpf/frozen/inputs" `
+  -Output "./build/acceptance/wpf/frozen/screenshots"
 ```
 
 脚本会：
@@ -160,7 +160,7 @@ CI 只验证“代码逻辑与协议”，不验证“模型精度/GPU 性能”
 
 ## 6. 新增测试的建议
 
-- **纯逻辑**放 `tests/`，尽量不导入重型库；
+- **纯逻辑**放 `src/python/tests/`，尽量不导入重型库；
 - 需要模型时优先用假对象/`sys.modules` 注入；
 - 需要 GPU 的验收单独放脚本，不塞进 CI 主作业；
 - 涉及文件格式的改动，至少覆盖：旧格式读取、往返保存、冲突/中断恢复；

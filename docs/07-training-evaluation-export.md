@@ -2,7 +2,7 @@
 
 本文说明训练参数从 UI 到 Ultralytics 的传递路径、续训约束、评估/推理任务，以及模型导出格式。
 
-实现位置：`studio/worker.py`、`studio/config.py`、`studio/service.py`。
+实现位置：`src/python/studio/worker.py`、`src/python/studio/config.py`、`src/python/studio/service.py`。
 
 ---
 
@@ -10,7 +10,7 @@
 
 ### 1.1 默认超参
 
-`studio/config.py` 中的 `ADVANCED`：
+`src/python/studio/config.py` 中的 `ADVANCED`：
 
 | 参数 | 默认 | 说明 |
 | --- | --- | --- |
