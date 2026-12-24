@@ -8,6 +8,8 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'src/python'))
+sys.path.insert(0, str(ROOT/'scripts/lib'))
+from weights import sam_weight
 os.environ['YOLO_AUTOINSTALL'] = 'False'
 import cv2
 import numpy as np
@@ -29,7 +31,7 @@ def main():
     p = Project(out/'project');p.labels.set_classes(['person'])
     pixels = cv2.resize(cv2.imread(str(ASSETS/'zidane.jpg')), (640,360))
     image = p.images/'input.jpg';cv2.imencode('.jpg', pixels)[1].tofile(image)
-    model = str(ROOT/'runtime/weights/sam/sam2_t.pt')
+    model = sam_weight(ROOT)
     report = dict(device=torch.cuda.get_device_name(0), root=str(out), checks=[])
     # Use the actual JSONL boundary, including stdout isolation and cached requests.
     with (out/'bridge-stderr.log').open('w', encoding='utf-8') as err:

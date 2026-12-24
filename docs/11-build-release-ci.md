@@ -13,7 +13,7 @@
 | `scripts/build.ps1` | 打包后端 + 发布 WPF 到 `dist/TrainStudio-WPF` |
 | `scripts/start.ps1` | 编译并启动 WPF（可传项目路径） |
 | `scripts/test.ps1` | Python 测试 + Core 几何测试 |
-| `scripts/prepare_models.ps1` | 从配套成品目录复制 `.pt` 权重 |
+| `scripts/prepare_models.ps1` | 把权重复制到 `runtime/weights`（默认取已安装的 AI 组件目录，其次 `dist/ai-components/ai-weights.zip`） |
 | `scripts/lock_environment.py` | 重新生成 `requirements.lock.txt` |
 
 ---

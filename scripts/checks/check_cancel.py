@@ -10,7 +10,7 @@ from studio.dataset import DatasetStore
 root=Path(__file__).resolve().parents[2]
 project=Project(root/'build/acceptance/验证项目');store=DatasetStore(project)
 run=project.new_run('cancel_acceptance')
-task=dict(kind='train',run=str(run),project=str(project.root),model=str(root/'runtime/weights/models/yolov8n.pt'),dataset=str(store.yaml_path()),dataset_version=store.active(),params=dict(epochs=50,batch=2,imgsz=64,device='cpu',workers=0,amp=False,plots=False))
+task=dict(kind='train',run=str(run),project=str(project.root),model=str(root/'runtime/weights/models/yolo11n.pt'),dataset=str(store.yaml_path()),dataset_version=store.active(),params=dict(epochs=50,batch=2,imgsz=64,device='cpu',workers=0,amp=False,plots=False))
 save_json(run/'task.json',task)
 command=[sys.executable,'-m','studio.worker']
 with (run/'process.log').open('w',encoding='utf-8') as log:

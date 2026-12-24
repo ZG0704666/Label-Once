@@ -11,7 +11,7 @@
 ./scripts/start.ps1    # 编译并启动 WPF
 ```
 
-确保 `runtime/weights/models/` 至少有一个 YOLO 权重（如 `yolo11n.pt`），`runtime/weights/sam/` 至少有一个 SAM/SAM2 权重（如 `sam2_t.pt`，用于视频跟踪）。
+确保 `runtime/weights/models/` 至少有一个 YOLO 权重（如 `yolo11n.pt`），`runtime/weights/sam/` 至少有一个 SAM/SAM2 权重（如 `sam2_t.pt` 或 `sam2.1_t.pt`，用于视频跟踪）。
 
 ---
 

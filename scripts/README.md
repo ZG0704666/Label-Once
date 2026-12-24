@@ -10,7 +10,7 @@ Single entry point for setup, build, test and release tasks.
 | `start.ps1` | Build and launch the WPF app from `src/desktop`. |
 | `test.ps1` | Run Python tests and the headless .NET geometry tests. |
 | `test-desktop.ps1` | Run the interactive WPF acceptance harness. |
-| `prepare_models.ps1` | Copy `models/*.pt` and `sam/*.pt` into `runtime/weights`. |
+| `prepare_models.ps1` | Copy weights from the installed AI component (or `dist/ai-components/ai-weights.zip`) into `runtime/weights`. |
 | `package_ai_components.py` | Create optional AI runtime/weights release assets. |
 | `lock_environment.py` | Regenerate `requirements.lock.txt`. |
 | `checks/` | Lock sync, release gate, SAM/GPU and packaging checks. |

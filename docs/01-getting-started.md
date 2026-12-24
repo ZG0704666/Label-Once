@@ -34,7 +34,7 @@
 3. 安装 `requirements.lock.txt` 中的锁定依赖（PyPI + NVIDIA/PyTorch 额外索引）；
 4. 执行 `pip check` 验证依赖一致性；
 5. 在 `.tools/dotnet` 安装项目专用 .NET SDK，不修改系统 `PATH`；
-6. 调用 `scripts/prepare_models.ps1` 复制模型权重。
+6. 调用 `scripts/prepare_models.ps1` 把权重复制到 `runtime/weights`（找不到来源时只警告，不影响安装；成品用户由“AI 组件”在线下载）。
 
 如果已经有可用的 Python 3.10 环境，也可以手动安装：
 
@@ -62,17 +62,20 @@ python -m pytest -q
 
 ## 3. 模型权重
 
-权重不进入 Git。`runtime/` 仅保留 `README.md`，其下 `weights/models` 与 `weights/sam` 中的 `*.pt` 由 `.gitignore` 忽略。
+权重不进入 Git。**成品用户不需要本节**：桌面端“设置 → AI 组件”会把运行时和 SAM/YOLO 权重从 ModelScope（GitHub 回退）下载到 `%LOCALAPPDATA%\LabelOnce\components\<版本>\`。
+
+本节只针对**源码模式**：后端未打包时从 `runtime/weights/{models,sam}/*.pt` 读取权重（`src/python/studio/config.py`），桌面端的模型下拉框和 `scripts/checks/*`、`scripts/acceptance/*` 也都依赖这些路径。`runtime/` 仅保留 `README.md`，权重由 `.gitignore` 忽略。
 
 ```powershell
-# 从配套成品目录复制（默认 dist/TrainStudio-WPF）
+# 默认顺序：已安装的 AI 组件目录 -> dist/ai-components/ai-weights.zip
 ./scripts/prepare_models.ps1
 
-# 或显式指定来源
-./scripts/prepare_models.ps1 -ModelSource "D:\LabelOnce\dist\TrainStudio-WPF"
+# 显式指定来源（目录需含 models\ 与 sam\，也可以直接给 ai-weights.zip）
+./scripts/prepare_models.ps1 -ModelSource "$env:LOCALAPPDATA\LabelOnce\components\v1.0.1"
+./scripts/prepare_models.ps1 -ModelSource "D:\LabelOnce\dist\ai-components\ai-weights.zip"
 ```
 
-脚本会把来源目录下 `runtime/weights/models/*.pt` 和 `runtime/weights/sam/*.pt` 复制到仓库对应目录。常见权重：
+脚本把来源下的 `models/*.pt` 和 `sam/*.pt` 复制到 `runtime/weights/` 对应子目录。注意轻量主包 `dist/TrainStudio-WPF` 不含权重，不能作为来源。常见权重：
 
 - YOLO 检测/分割权重：`yolo11n.pt`、自定义训练产物；
 - SAM/SAM2 权重：用于交互式分割或视频跟踪；

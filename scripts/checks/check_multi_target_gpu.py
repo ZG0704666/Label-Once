@@ -9,7 +9,8 @@ as target 40 while paused.
 import json, os, sys, uuid
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]; sys.path.insert(0, str(ROOT/'src/python'))
+ROOT = Path(__file__).resolve().parents[2]; sys.path.insert(0, str(ROOT/'src/python')); sys.path.insert(0, str(ROOT/'scripts/lib'))
+from weights import sam_weight
 os.environ['YOLO_AUTOINSTALL'] = 'False'
 import cv2
 import numpy as np
@@ -34,7 +35,7 @@ def main():
     for frame in range(40):
         draw(pixels, frame); writer.write(pixels)
     writer.release()
-    task = dict(kind='tracking', run=str(out/'tracking'), project=str(p.root), video=str(video), model=str(ROOT/'runtime/weights/sam/sam2_t.pt'),
+    task = dict(kind='tracking', run=str(out/'tracking'), project=str(p.root), video=str(video), model=sam_weight(ROOT),
                 device='0', imgsz=1024, interval=.2, classes=['person', 'car'], session='gpu-multi', start_frame=0,
                 targets=[dict(id=7, cls=0, object_id='person-a', box=norm(LEFT)),
                          dict(id=8, cls=0, object_id='person-b', box=norm(RIGHT))],
