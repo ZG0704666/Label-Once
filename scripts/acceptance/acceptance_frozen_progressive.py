@@ -13,6 +13,9 @@ import tempfile
 import threading
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'lib'))
+from weights import sam_from
+
 release, image, video, output = [Path(p).resolve() for p in sys.argv[1:5]]
 output.mkdir(parents=True, exist_ok=True)
 env = {k.upper(): v for k, v in os.environ.items()
@@ -89,7 +92,7 @@ with tempfile.TemporaryDirectory(prefix='labelonce_progressive_') as temporary, 
     try:
         project = output/'中文 空格标注项目'
         hello = call('hello', {})
-        model = next(p for p in hello['sam_models'] if Path(p).name == 'sam2_t.pt')
+        model = sam_from(hello['sam_models'])
         call('project.open', dict(path=str(project)))
         call('classes.save', dict(names=['person']))
         fixture = output/'inputs'/image.name

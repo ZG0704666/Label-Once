@@ -12,4 +12,5 @@ if ($LASTEXITCODE) { throw '依赖检查失败' }
 $toolRoot=Join-Path $RepoRoot '.tools';New-Item -ItemType Directory -Force $toolRoot | Out-Null
 $installer=Join-Path $toolRoot 'dotnet-install.ps1'
 if (!(Test-Path (Join-Path $toolRoot 'dotnet\sdk\10.0.403'))) { Invoke-WebRequest 'https://dot.net/v1/dotnet-install.ps1' -OutFile $installer; & $installer -Version 10.0.403 -InstallDir (Join-Path $toolRoot 'dotnet') -NoPath }
-& (Join-Path $RepoRoot 'scripts\prepare_models.ps1')
+try { & (Join-Path $RepoRoot 'scripts\prepare_models.ps1') }
+catch { Write-Warning "未复制本地权重：$($_.Exception.Message) 源码模式下的 SAM/训练需要先安装 AI 组件，再运行 scripts/prepare_models.ps1（详见 docs/01-getting-started.md）。" }

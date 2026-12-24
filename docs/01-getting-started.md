@@ -34,7 +34,7 @@
 3. 安装 `requirements.lock.txt` 中的锁定依赖（PyPI + NVIDIA/PyTorch 额外索引）；
 4. 执行 `pip check` 验证依赖一致性；
 5. 在 `.tools/dotnet` 安装项目专用 .NET SDK，不修改系统 `PATH`；
-6. 调用 `scripts/prepare_models.ps1` 复制模型权重。
+6. 调用 `scripts/prepare_models.ps1` 把权重复制到 `runtime/weights`（找不到来源时只警告，不影响安装；成品用户由“AI 组件”在线下载）。
 
 如果已经有可用的 Python 3.10 环境，也可以手动安装：
 
@@ -62,17 +62,20 @@ python -m pytest -q
 
 ## 3. 模型权重
 
-权重不进入 Git。`runtime/` 仅保留 `README.md`，其下 `weights/models` 与 `weights/sam` 中的 `*.pt` 由 `.gitignore` 忽略。
+权重不进入 Git。**成品用户不需要本节**：桌面端“设置 → AI 组件”会把运行时和 SAM/YOLO 权重从 ModelScope（GitHub 回退）下载到 `%LOCALAPPDATA%\LabelOnce\components\<版本>\`。
+
+本节只针对**源码模式**：后端未打包时从 `runtime/weights/{models,sam}/*.pt` 读取权重（`src/python/studio/config.py`），桌面端的模型下拉框和 `scripts/checks/*`、`scripts/acceptance/*` 也都依赖这些路径。`runtime/` 仅保留 `README.md`，权重由 `.gitignore` 忽略。
 
 ```powershell
-# 从配套成品目录复制（默认 dist/TrainStudio-WPF）
+# 默认顺序：已安装的 AI 组件目录 -> dist/ai-components/ai-weights.zip
 ./scripts/prepare_models.ps1
 
-# 或显式指定来源
-./scripts/prepare_models.ps1 -ModelSource "D:\LabelOnce\dist\TrainStudio-WPF"
+# 显式指定来源（目录需含 models\ 与 sam\，也可以直接给 ai-weights.zip）
+./scripts/prepare_models.ps1 -ModelSource "$env:LOCALAPPDATA\LabelOnce\components\v1.0.1"
+./scripts/prepare_models.ps1 -ModelSource "D:\LabelOnce\dist\ai-components\ai-weights.zip"
 ```
 
-脚本会把来源目录下 `runtime/weights/models/*.pt` 和 `runtime/weights/sam/*.pt` 复制到仓库对应目录。常见权重：
+脚本把来源下的 `models/*.pt` 和 `sam/*.pt` 复制到 `runtime/weights/` 对应子目录。注意轻量主包 `dist/TrainStudio-WPF` 不含权重，不能作为来源。常见权重：
 
 - YOLO 检测/分割权重：`yolo11n.pt`、自定义训练产物；
 - SAM/SAM2 权重：用于交互式分割或视频跟踪；
@@ -128,11 +131,14 @@ dist/TrainStudio-WPF/LabelOnce.exe
 手工标注、素材管理和视频抽帧可直接离线使用。要使用 SAM、视频追踪或模型训练/评测，进入“设置 → AI 组件”：
 
 1. 默认来源为 ModelScope：运行时清单从魔搭获取，失败或超时时回退 GitHub；清单中配置的运行时镜像资产也优先从魔搭下载，失败或校验不通过时回退 GitHub。选择 GitHub 会让运行时优先从 GitHub 获取，再回退已配置的魔搭镜像。SAM2.1 Tiny 与 YOLO11n 权重失败时回退对应官方源。初次安装前可选择 AI 组件存储目录，再点击“保存设置”。
-2. 点击“下载并安装 AI”即可安装运行时与 SAM/YOLO 权重；离线导入仍可单独选择是否包含权重。
-3. 下载期间查看总进度、字节数、速度和预计剩余时间；模型文件分别验证 SHA-256，取消或网络中断后再次下载会续传或复用已校验的数据。
-4. 运行时资产按清单中的大小和 SHA-256 校验，解压和后端自检成功后才启用；失败不会替换原 AI 运行时。清单限制为 1 MiB，每个来源请求最多等待 15 秒。
+2. 组件装到“设置 → 组件存储位置”，默认 `%LOCALAPPDATA%\LabelOnce\components\<版本>\`，内含 `backend/`、`models/`、`sam/`；同目录下的 `active.json` 记录当前启用的版本，`.downloads/` 是下载缓存。桌面端安装完成后直接从该版本目录拉起 `backend.exe`。
+3. 点击“下载并安装 AI”即可安装运行时与 SAM/YOLO 权重；离线导入仍可单独选择是否包含权重。
+4. 下载期间查看总进度、字节数、速度和预计剩余时间；模型文件分别验证 SHA-256，取消或网络中断后再次下载会续传或复用已校验的数据。
+5. 运行时资产按清单中的大小和 SHA-256 校验，解压和后端自检成功后才启用；失败不会替换原 AI 运行时。清单限制为 1 MiB，每个来源请求最多等待 15 秒。
 
-离线安装：把 ai-runtime-manifest.json、清单中列出的所有运行时分片及所选权重 ZIP 放在同一文件夹，点击“导入离线组件”选择清单。需要本地 SAM/YOLO 权重时，展开“高级设置 · 标注与模型”选择文件。
+离线安装：把 ai-runtime-manifest.json、清单中列出的所有运行时分片及所选权重 ZIP 放在同一文件夹，点击“导入离线组件”选择清单，并可取消勾选“同时下载 SAM / YOLO 模型权重”只装运行时。
+
+不装权重、或想换自己的权重时，不需要往 `runtime/` 里放文件：在训练页“浏览权重”或标注页“选择 SAM2 权重”直接选本地 `.pt`/`.onnx`/`.engine` 即可。这类选择只把路径登记到当前下拉框，**不会复制文件**；项目内 `Model/` 下的权重（例如训练产物）会自动出现在列表中。
 
 ---
 

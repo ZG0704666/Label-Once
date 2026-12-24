@@ -93,7 +93,7 @@
 
 - NVIDIA GPU + 可用驱动；
 - `torch` 为 CUDA 版本（`torch.cuda.is_available()` 为 true）；
-- `runtime/weights/sam/sam2_t.pt` 存在；
+- `runtime/weights/sam/` 下有 SAM/SAM2 权重（`sam2_t.pt` 或 `sam2.1_t.pt`）；
 - `ultralytics==8.4.161`；
 - 能访问 `ultralytics.utils.ASSETS/zidane.jpg`（首次会下载）。
 
@@ -161,7 +161,7 @@ python scripts/acceptance/acceptance_frozen_progressive.py `
 | 暂停未发生 | 控制命令写得太晚/任务已结束 | 检查 `control.json` 时序与 `pause_token` |
 | `conflicts` 非空 | 回填遇到人工修改/已复核 | 查看 `backfill_conflicts.json` |
 | 重放后指纹变化 | 回填覆盖了已保存标注 | 检查 `SampleBackfill` 保护条件 |
-| 找不到 `sam2_t.pt` | 权重未准备 | 运行 `scripts/prepare_models.ps1` |
+| 找不到 SAM 权重 | 权重未准备 | 运行 `scripts/prepare_models.ps1` |
 
 ---
 

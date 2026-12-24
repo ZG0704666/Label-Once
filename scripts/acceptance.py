@@ -12,9 +12,11 @@ from studio.dataset import DatasetStore
 from studio.worker import Worker
 
 ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'scripts/lib'))
+from weights import yolo_weight
 OUT=ROOT/'build/acceptance'
 OUT.mkdir(parents=True,exist_ok=True)
-MODEL=str(ROOT/'runtime/weights/models/yolov8n.pt')
+MODEL=yolo_weight(ROOT)
 
 
 def prepare():

@@ -10,6 +10,9 @@ import tempfile
 import threading
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'lib'))
+from weights import sam_from
+
 release=Path(sys.argv[1]).resolve()
 fixtures=Path(sys.argv[2]).resolve()
 output=Path(sys.argv[3]).resolve();output.mkdir(parents=True,exist_ok=True)
@@ -89,7 +92,7 @@ try:
         task('predict',dict(model=best,source=str(inputs/'fixture_00.jpg'),mode='image',device='0'))
         task('evaluate',dict(model=best,dataset_version=dataset['version'],device='0'))
         for fmt in ('onnx','openvino','torchscript','engine'):task('export',dict(model=best,format=fmt,params=dict(imgsz=64,batch=1,quantize=32,device='0' if fmt=='engine' else 'cpu')))
-    sam=next(p for p in hello['sam_models'] if Path(p).name=='sam2_t.pt')
+    sam=sam_from(hello['sam_models'])
     task('sam',dict(model=sam,name='fixture_04.jpg',class_id=0,device='0',imgsz=256,point=[80,50],request='frozen-exif'))
     for name,size in [('landscape',(320,180)),('portrait',(180,320))]:
         v=call('video.open',dict(path=str(inputs/(name+'.mp4'))));assert (v['width'],v['height'])==size
